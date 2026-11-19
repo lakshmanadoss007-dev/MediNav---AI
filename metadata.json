@@ -1,0 +1,6 @@
+{
+  "name": "MedNav AI",
+  "description": "Smart Healthcare for Every Village — Tamil and English AI healthcare navigation, symptom triage, interactive body selector, IVR voice calling simulation, and hospital management dashboards.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    /* Pure Sky Blue & Clean White Theme Palette */
+    --brand-sky: #0284C7;
+    --brand-sky-light: #E0F2FE;
+    --brand-sky-subtle: #F0F9FF;
+    --brand-sky-dark: #0369A1;
+    --brand-sky-accent: #38BDF8;
+    --brand-teal: #0D9488;
+    --brand-indigo: #4F46E5;
+    --page-bg: #F0F9FF;
+    --card-bg: #FFFFFF;
+    --card-border: #BAE6FD;
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #F0F9FF;
+    color: #0F172A;
+    overflow-x: hidden;
+  }
+
+  body {
+    background-color: #F0F9FF;
+    color: #0F172A;
+  }
+}
+
+/* Reference UI/UX Medical Card - Clean White & Sky Blue Borders */
+.ref-card {
+  background: #FFFFFF;
+  border: 1px solid #E0F2FE;
+  border-radius: 20px;
+  box-shadow: 0 4px 20px -2px rgba(2, 132, 199, 0.07);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.ref-card:hover {
+  box-shadow: 0 8px 24px -4px rgba(2, 132, 199, 0.14);
+  border-color: #7DD3FC;
+}
+
+/* Reference Stat Metric Card */
+.ref-stat-card {
+  background: #FFFFFF;
+  border: 1px solid #E0F2FE;
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 4px 16px -2px rgba(2, 132, 199, 0.05);
+}
+
+/* Popular Doctor Sidebar Card (Deep Sky / Navy Card) */
+.ref-doctor-list-card {
+  background: #082F49;
+  border-radius: 20px;
+  color: #FFFFFF;
+  padding: 22px;
+  box-shadow: 0 10px 25px -5px rgba(8, 47, 73, 0.35);
+  border: 1px solid #0C4A6E;
+}
+
+/* Reference Active Pill Button - Sky Blue & White Glow */
+.ref-nav-active {
+  background: #0284C7;
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px -2px rgba(2, 132, 199, 0.35);
+}
+
+/* Reference Inactive Nav Item */
+.ref-nav-inactive {
+  color: #475569;
+}
+
+.ref-nav-inactive:hover {
+  color: #0284C7;
+  background: #E0F2FE;
+}
+
+/* Tabular Numerics for Charts and Statistics */
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F0F9FF;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #BAE6FD;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7DD3FC;
+}
