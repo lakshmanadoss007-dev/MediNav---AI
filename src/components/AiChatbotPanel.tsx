@@ -69,6 +69,15 @@ export const AiChatbotPanel: React.FC<Props> = ({
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
+  // CRITICAL REQUIREMENT: Stop speech synthesis immediately upon unmounting or navigating away
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);

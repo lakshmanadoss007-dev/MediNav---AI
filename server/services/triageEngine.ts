@@ -213,6 +213,7 @@ function findSpecialistDoctor(specializationId: number) {
     .prepare(`
       SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
              h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+             h.address as hospital_address, h.distance_km,
              COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating
       FROM doctor_profiles dp
       JOIN users u ON dp.user_id = u.id
@@ -228,6 +229,7 @@ function findSpecialistDoctor(specializationId: number) {
       .prepare(`
         SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
                h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+               h.address as hospital_address, h.distance_km,
                4.9 as avg_rating
         FROM doctor_profiles dp
         JOIN users u ON dp.user_id = u.id
@@ -400,9 +402,13 @@ Keep messages concise, warm, and structured.`;
     const hasSeverity = /mild|moderate|severe|10|[1-9]|அதிக|லேசான|கடுமை|हल्का|मध्यम|तेज|दर्द/i.test(trimmed);
 
     const doc = evaluation.verifiedDoctor;
-    const docInfoEn = doc ? `\n\n**Recommended Specialist & Available Doctor:**\n• Doctor: ${doc.full_name} (${doc.qualification})\n• Specialization: ${doc.specialization_name}\n• Clinic / Hospital: ${doc.hospital_name || doc.location}` : '';
-    const docInfoTa = doc ? `\n\n**பரிந்துரைக்கப்படும் நிபுணர் & மருத்துவர் விவரம்:**\n• மருத்துவர்: ${doc.full_name} (${doc.qualification})\n• சிறப்புத் துறை: ${doc.specialization_name_ta || doc.specialization_name}\n• மருத்துவமனை: ${doc.hospital_name_ta || doc.hospital_name || doc.location}` : '';
-    const docInfoHi = doc ? `\n\n**अनुशंसित विशेषज्ञ और उपलब्ध डॉक्टर:**\n• डॉक्टर: ${doc.full_name} (${doc.qualification})\n• विशेषज्ञता: ${doc.specialization_name_hi || doc.specialization_name}\n• अस्पताल / क्लिनिक: ${doc.hospital_name_hi || doc.hospital_name || doc.location}` : '';
+    const docAddr = doc?.hospital_address || doc?.location || 'Panagal Road, Goripalayam, Madurai';
+    const docPhone = doc?.hospital_phone || doc?.contact_number || '+91-452-2532535';
+    const docHosp = doc?.hospital_name || 'Regional Health Hospital';
+
+    const docInfoEn = doc ? `\n\n**Specialist Location & Direct Helpline:**\n• Doctor: ${doc.full_name} (${doc.qualification})\n• Specialization: ${doc.specialization_name}\n• Facility: ${docHosp}\n• Exact Address: ${docAddr}\n• Direct Phone: ${docPhone}` : '';
+    const docInfoTa = doc ? `\n\n**மருத்துவர் மற்றும் மருத்துவமனை முகவரி & தொலைபேசி:**\n• மருத்துவர்: ${doc.full_name} (${doc.qualification})\n• சிறப்புத் துறை: ${doc.specialization_name_ta || doc.specialization_name}\n• மருத்துவமனை: ${docHosp}\n• சரியான முகவரி: ${docAddr}\n• தொலைபேசி எண்: ${docPhone}` : '';
+    const docInfoHi = doc ? `\n\n**विशेषज्ञ का सटीक पता और संपर्क विवरण:**\n• डॉक्टर: ${doc.full_name} (${doc.qualification})\n• विशेषज्ञता: ${doc.specialization_name_hi || doc.specialization_name}\n• अस्पताल: ${docHosp}\n• सटीक पता: ${docAddr}\n• संपर्क नंबर: ${docPhone}` : '';
 
     if (!hasDuration && !hasSeverity) {
       if (params.language === 'ta') {

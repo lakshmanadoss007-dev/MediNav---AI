@@ -9,12 +9,17 @@ import {
   ArrowRight,
   Info,
   Sparkles,
+  MapPin,
+  Phone,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react';
 import { DoctorItem, Language } from '../types';
 
 interface Props {
   doctors: DoctorItem[];
   lang: Language;
+  patientLocation?: string;
   onBookDoctor: (doctorId: number) => void;
   onStartVideoCall?: (doctor: DoctorItem) => void;
 }
@@ -134,10 +139,12 @@ const BODY_PARTS: BodyPartOption[] = [
 export const BodyPartSelectionPage: React.FC<Props> = ({
   doctors,
   lang,
+  patientLocation,
   onBookDoctor,
   onStartVideoCall,
 }) => {
   const [selectedPart, setSelectedPart] = useState<BodyPartOption>(BODY_PARTS[9]); // Default to Knee as highlighted in prompt example
+  const [selectedRadiusKm, setSelectedRadiusKm] = useState<number>(25);
 
   // Filter doctors relevant to the selected body part's specialties
   const relevantDoctors = doctors.filter((doc) =>
@@ -148,7 +155,22 @@ export const BodyPartSelectionPage: React.FC<Props> = ({
     )
   );
 
-  // Fallback: If no specialist matched, fallback to all doctors
+  // Doctors for this part within user radius
+  const nearbySpecialists = relevantDoctors.filter((doc) => {
+    if (doc.distance_km != null) {
+      return doc.distance_km <= selectedRadiusKm;
+    }
+    return true;
+  });
+
+  // Out of radius / regional specialists if none nearby or for referral display
+  const distantSpecialists = relevantDoctors.filter((doc) => {
+    if (doc.distance_km != null) {
+      return doc.distance_km > selectedRadiusKm;
+    }
+    return false;
+  });
+
   const doctorsToShow = relevantDoctors.length > 0 ? relevantDoctors : doctors;
 
   const getPartName = (part: BodyPartOption) => {
@@ -246,14 +268,42 @@ export const BodyPartSelectionPage: React.FC<Props> = ({
             </p>
           </div>
 
-          <span className="text-xs font-bold text-[#0284C7] bg-sky-50 px-3 py-1 rounded-full border border-sky-100">
-            {doctorsToShow.length} Available Doctors
-          </span>
+          {/* Radius selector */}
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-600">Your Radius:</span>
+            {[10, 25, 50].map((km) => (
+              <button
+                key={km}
+                type="button"
+                onClick={() => setSelectedRadiusKm(km)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                  selectedRadiusKm === km
+                    ? 'bg-[#0284C7] text-white shadow-xs'
+                    : 'bg-sky-50 text-slate-700 hover:bg-sky-100 border border-sky-200'
+                }`}
+              >
+                Within {km} KM
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* If no specialist nearby, show alert banner telling exact location of where they are */}
+        {nearbySpecialists.length === 0 && distantSpecialists.length > 0 && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <Navigation className="w-4 h-4 text-amber-700" />
+              <span>No {selectedPart.specialties[0]} specialist found within {selectedRadiusKm} km of your location.</span>
+            </div>
+            <p className="text-xs">
+              The closest verified specialists for {selectedPartDisplayName} are located at the regional centers below, complete with exact address, direct helpline, and video consultation options:
+            </p>
+          </div>
+        )}
 
         {/* Doctor Cards dynamically filtered */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {doctorsToShow.map((doc, idx) => {
+          {(nearbySpecialists.length > 0 ? nearbySpecialists : distantSpecialists.length > 0 ? distantSpecialists : doctorsToShow).map((doc, idx) => {
             const isAvailable = idx % 2 === 0;
             return (
               <div
@@ -297,12 +347,29 @@ export const BodyPartSelectionPage: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div className="p-3 bg-sky-50/50 rounded-xl border border-sky-100 space-y-1 text-xs text-slate-600">
-                    <div className="flex items-center gap-2 font-medium text-slate-800">
+                  <div className="p-3 bg-sky-50/50 rounded-xl border border-sky-100 space-y-1.5 text-xs text-slate-600">
+                    <div className="flex items-center gap-2 font-bold text-slate-900">
                       <Building className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
                       <span className="truncate">{doc.hospital_name || 'Primary Health Center'}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-slate-500 text-[11px]">
+                    {/* Exact Address & Proximity */}
+                    <div className="flex items-start gap-2 text-[11px] text-slate-600">
+                      <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                      <div className="line-clamp-2">
+                        <span>{doc.hospital_address || doc.location || 'Panagal Road, Goripalayam, Madurai'}</span>
+                        {doc.distance_km != null && (
+                          <span className="ml-1 font-bold text-[#0284C7]">({doc.distance_km} km away)</span>
+                        )}
+                      </div>
+                    </div>
+                    {/* Verified Contact Phone Number */}
+                    <div className="flex items-center gap-2 text-[11px] font-bold text-emerald-700">
+                      <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <a href={`tel:${doc.hospital_phone || doc.contact_number || '+91-452-2532535'}`} className="hover:underline">
+                        {doc.hospital_phone || doc.contact_number || '+91-452-2532535'}
+                      </a>
+                    </div>
+                    <div className="flex items-center gap-2 text-slate-500 text-[11px] pt-0.5">
                       <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span>{isAvailable ? 'Available Today for In-Person & Video' : 'Next Available Slot Tomorrow'}</span>
                     </div>

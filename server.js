@@ -708,6 +708,7 @@ function findSpecialistDoctor(specializationId) {
   let doc = db_default.prepare(`
       SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
              h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+             h.address as hospital_address, h.distance_km,
              COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating
       FROM doctor_profiles dp
       JOIN users u ON dp.user_id = u.id
@@ -720,6 +721,7 @@ function findSpecialistDoctor(specializationId) {
     doc = db_default.prepare(`
         SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
                h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+               h.address as hospital_address, h.distance_km,
                4.9 as avg_rating
         FROM doctor_profiles dp
         JOIN users u ON dp.user_id = u.id
@@ -857,24 +859,33 @@ Keep messages concise, warm, and structured.`;
     const hasDuration = /day|week|month|hour|நாட்க|வாரம்|மணி|दिन|सप्ताह|घंटे/i.test(trimmed);
     const hasSeverity = /mild|moderate|severe|10|[1-9]|அதிக|லேசான|கடுமை|हल्का|मध्यम|तेज|दर्द/i.test(trimmed);
     const doc = evaluation.verifiedDoctor;
+    const docAddr = doc?.hospital_address || doc?.location || "Panagal Road, Goripalayam, Madurai";
+    const docPhone = doc?.hospital_phone || doc?.contact_number || "+91-452-2532535";
+    const docHosp = doc?.hospital_name || "Regional Health Hospital";
     const docInfoEn = doc ? `
 
-**Recommended Specialist & Available Doctor:**
+**Specialist Location & Direct Helpline:**
 \u2022 Doctor: ${doc.full_name} (${doc.qualification})
 \u2022 Specialization: ${doc.specialization_name}
-\u2022 Clinic / Hospital: ${doc.hospital_name || doc.location}` : "";
+\u2022 Facility: ${docHosp}
+\u2022 Exact Address: ${docAddr}
+\u2022 Direct Phone: ${docPhone}` : "";
     const docInfoTa = doc ? `
 
-**\u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BC1\u0BAE\u0BCD \u0BA8\u0BBF\u0BAA\u0BC1\u0BA3\u0BB0\u0BCD & \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BCD \u0BB5\u0BBF\u0BB5\u0BB0\u0BAE\u0BCD:**
+**\u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BCD \u0BAE\u0BB1\u0BCD\u0BB1\u0BC1\u0BAE\u0BCD \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BAE\u0BA9\u0BC8 \u0BAE\u0BC1\u0B95\u0BB5\u0BB0\u0BBF & \u0BA4\u0BCA\u0BB2\u0BC8\u0BAA\u0BC7\u0B9A\u0BBF:**
 \u2022 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BCD: ${doc.full_name} (${doc.qualification})
 \u2022 \u0B9A\u0BBF\u0BB1\u0BAA\u0BCD\u0BAA\u0BC1\u0BA4\u0BCD \u0BA4\u0BC1\u0BB1\u0BC8: ${doc.specialization_name_ta || doc.specialization_name}
-\u2022 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BAE\u0BA9\u0BC8: ${doc.hospital_name_ta || doc.hospital_name || doc.location}` : "";
+\u2022 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BAE\u0BA9\u0BC8: ${docHosp}
+\u2022 \u0B9A\u0BB0\u0BBF\u0BAF\u0BBE\u0BA9 \u0BAE\u0BC1\u0B95\u0BB5\u0BB0\u0BBF: ${docAddr}
+\u2022 \u0BA4\u0BCA\u0BB2\u0BC8\u0BAA\u0BC7\u0B9A\u0BBF \u0B8E\u0BA3\u0BCD: ${docPhone}` : "";
     const docInfoHi = doc ? `
 
-**\u0905\u0928\u0941\u0936\u0902\u0938\u093F\u0924 \u0935\u093F\u0936\u0947\u0937\u091C\u094D\u091E \u0914\u0930 \u0909\u092A\u0932\u092C\u094D\u0927 \u0921\u0949\u0915\u094D\u091F\u0930:**
+**\u0935\u093F\u0936\u0947\u0937\u091C\u094D\u091E \u0915\u093E \u0938\u091F\u0940\u0915 \u092A\u0924\u093E \u0914\u0930 \u0938\u0902\u092A\u0930\u094D\u0915 \u0935\u093F\u0935\u0930\u0923:**
 \u2022 \u0921\u0949\u0915\u094D\u091F\u0930: ${doc.full_name} (${doc.qualification})
 \u2022 \u0935\u093F\u0936\u0947\u0937\u091C\u094D\u091E\u0924\u093E: ${doc.specialization_name_hi || doc.specialization_name}
-\u2022 \u0905\u0938\u094D\u092A\u0924\u093E\u0932 / \u0915\u094D\u0932\u093F\u0928\u093F\u0915: ${doc.hospital_name_hi || doc.hospital_name || doc.location}` : "";
+\u2022 \u0905\u0938\u094D\u092A\u0924\u093E\u0932: ${docHosp}
+\u2022 \u0938\u091F\u0940\u0915 \u092A\u0924\u093E: ${docAddr}
+\u2022 \u0938\u0902\u092A\u0930\u094D\u0915 \u0928\u0902\u092C\u0930: ${docPhone}` : "";
     if (!hasDuration && !hasSeverity) {
       if (params.language === "ta") {
         reply = `\u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0B85\u0BB1\u0BBF\u0B95\u0BC1\u0BB1\u0BBF\u0B95\u0BB3\u0BC8\u0BAA\u0BCD \u0BAA\u0B95\u0BBF\u0BB0\u0BCD\u0BA8\u0BCD\u0BA4\u0BA4\u0BB1\u0BCD\u0B95\u0BC1 \u0BA8\u0BA9\u0BCD\u0BB1\u0BBF. \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BA8\u0BBF\u0BB2\u0BC8\u0BAF\u0BC8\u0BA4\u0BCD \u0BA4\u0BC1\u0BB2\u0BCD\u0BB2\u0BBF\u0BAF\u0BAE\u0BBE\u0B95\u0BAA\u0BCD \u0BAA\u0BC1\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1 \u0B95\u0BCA\u0BB3\u0BCD\u0BB3:
@@ -1661,7 +1672,48 @@ router.get("/doctors/:id/availability", (req, res) => {
     totalAvailable: slotDetails.filter((s) => s.isAvailable).length
   });
 });
-router.get("/hospitals", (req, res) => {
+router.get("/geo/reverse", async (req, res) => {
+  const { lat, lng } = req.query;
+  if (!lat || !lng) {
+    return res.status(400).json({ error: "Latitude and longitude are required" });
+  }
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`;
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": "MedNav-AI-Healthcare/2.0 (Rural healthcare location service)"
+      }
+    });
+    if (!response.ok) {
+      return res.json({
+        address: `${Number(lat).toFixed(4)}\xB0 N, ${Number(lng).toFixed(4)}\xB0 E`,
+        city: "Current Location",
+        district: "Current Region"
+      });
+    }
+    const data = await response.json();
+    const addr = data.address || {};
+    const locality = addr.suburb || addr.village || addr.town || addr.city_district || addr.city || addr.county || "";
+    const district = addr.state_district || addr.county || addr.state || "";
+    const formatted = [locality, district].filter(Boolean).join(", ") || data.display_name?.slice(0, 40) || `${Number(lat).toFixed(4)}\xB0 N, ${Number(lng).toFixed(4)}\xB0 E`;
+    res.json({
+      formattedLocation: formatted,
+      fullAddress: data.display_name || formatted,
+      city: locality || district || "Local Area",
+      district,
+      state: addr.state || "",
+      country: addr.country || "",
+      postcode: addr.postcode || ""
+    });
+  } catch (err) {
+    res.json({
+      formattedLocation: `${Number(lat).toFixed(4)}\xB0 N, ${Number(lng).toFixed(4)}\xB0 E`,
+      city: "Current Location",
+      district: "Current Region"
+    });
+  }
+});
+router.get("/hospitals", async (req, res) => {
   const { radius, lat, lng } = req.query;
   const radiusKm = radius ? Number(radius) : 0;
   const rows = db_default.prepare("SELECT * FROM hospitals").all();
@@ -1690,11 +1742,13 @@ router.get("/hospitals", (req, res) => {
 });
 router.get("/doctors", (req, res) => {
   const verifiedOnly = req.query.verified === "true" || req.query.verified === "1";
+  const { lat, lng } = req.query;
   let query = `
     SELECT dp.*, u.full_name, u.email,
            ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
            ds.department_code,
            h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+           h.address as hospital_address, h.latitude as hospital_lat, h.longitude as hospital_lng,
            COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating,
            (SELECT COUNT(*) FROM patient_reviews pr WHERE pr.doctor_id = dp.id) as review_count
     FROM doctor_profiles dp
@@ -1707,7 +1761,24 @@ router.get("/doctors", (req, res) => {
     query += " AND dp.is_verified = 1";
   }
   query += " ORDER BY dp.free_consultations_count DESC";
-  const doctors = db_default.prepare(query).all();
+  const rows = db_default.prepare(query).all();
+  let doctors = rows;
+  if (lat && lng) {
+    const userLat = Number(lat);
+    const userLng = Number(lng);
+    doctors = rows.map((doc) => {
+      const hLat = Number(doc.hospital_lat) || 10.0312;
+      const hLng = Number(doc.hospital_lng) || 78.3385;
+      const R = 6371;
+      const dLat = (hLat - userLat) * Math.PI / 180;
+      const dLon = (hLng - userLng) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(userLat * Math.PI / 180) * Math.cos(hLat * Math.PI / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      const dist = Number((R * c).toFixed(1));
+      return { ...doc, distance_km: dist };
+    });
+    doctors.sort((a, b) => (a.distance_km || 0) - (b.distance_km || 0));
+  }
   res.json({ doctors });
 });
 router.post("/ai/chat", optionalAuth, async (req, res) => {

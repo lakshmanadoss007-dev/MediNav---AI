@@ -47,16 +47,31 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
   const requestBrowserLocation = () => {
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
+        async (pos) => {
           setLocPermissionRequested(true);
           setLocPermissionDenied(false);
-          const coords = `${pos.coords.latitude.toFixed(4)}° N, ${pos.coords.longitude.toFixed(4)}° E`;
-          onLocationUpdate?.(`GPS: ${coords}`, pos.coords.latitude, pos.coords.longitude);
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          try {
+            const geoRes = await fetch(`/api/geo/reverse?lat=${lat}&lng=${lng}`);
+            if (geoRes.ok) {
+              const geoData = await geoRes.json();
+              if (geoData.formattedLocation) {
+                onLocationUpdate?.(geoData.formattedLocation, lat, lng);
+                return;
+              }
+            }
+          } catch {
+            // fallback
+          }
+          const coords = `${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
+          onLocationUpdate?.(`GPS: ${coords}`, lat, lng);
         },
         () => {
           setLocPermissionRequested(true);
           setLocPermissionDenied(true);
-        }
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
       );
     } else {
       setLocPermissionDenied(true);
@@ -297,8 +312,81 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Selected Clinic Details and Associated Doctors */}
+        {/* Nearby Hospitals Panel based on User Location & Selected Radius */}
         <div className="lg:col-span-5 space-y-4">
+          <div className="ref-card p-5 space-y-4 border-t-4 border-[#0284C7]">
+            <div className="flex items-center justify-between border-b border-sky-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#0284C7]" />
+                  <span>Nearby Hospitals</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {radiusKm === 999
+                    ? `Showing all hospitals near ${patientLocation}`
+                    : `Hospitals within ${radiusKm} km of ${patientLocation}`}
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-xs font-black bg-sky-100 text-[#0284C7]">
+                {filteredHospitals.length} found
+              </span>
+            </div>
+
+            {/* List of Hospitals within radius */}
+            <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+              {filteredHospitals.length === 0 ? (
+                <div className="text-center py-6 text-xs text-slate-500 bg-sky-50/50 rounded-2xl p-4">
+                  No hospitals found within {radiusKm} km. Try clicking <strong>Within 50 KM</strong> or <strong>Show All</strong> above.
+                </div>
+              ) : (
+                filteredHospitals.map((hosp) => {
+                  const isSelected = selectedHosp?.id === hosp.id;
+                  return (
+                    <div
+                      key={hosp.id}
+                      onClick={() => setSelectedHospId(hosp.id)}
+                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-sky-50/90 border-[#0284C7] shadow-xs'
+                          : 'bg-white border-slate-200/80 hover:border-sky-300 hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900 text-xs">{hosp.name_en}</div>
+                          <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                            <MapPin className="w-3 h-3 text-[#0284C7] shrink-0" />
+                            <span className="line-clamp-1">{hosp.address}</span>
+                          </div>
+                        </div>
+                        <span className="shrink-0 text-[11px] font-black px-2 py-0.5 rounded-md bg-[#0284C7] text-white">
+                          {hosp.distance_km != null ? `${hosp.distance_km} km` : 'Near you'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2.5 pt-2 border-t border-sky-100/60">
+                        <span className="flex items-center gap-1 text-slate-600 font-semibold">
+                          <Phone className="w-3 h-3 text-emerald-600" />
+                          {hosp.phone}
+                        </span>
+                        <a
+                          href={`https://www.google.com/maps/dir/?api=1&destination=${hosp.latitude},${hosp.longitude}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-[#0284C7] hover:underline font-bold flex items-center gap-1"
+                        >
+                          Directions <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Selected Clinic Details and Associated Doctors */}
           {selectedHosp && (
             <div className="ref-card p-6 space-y-4 border-t-4 border-[#0284C7]">
               <div>

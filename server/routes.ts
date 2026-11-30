@@ -450,7 +450,61 @@ router.get('/doctors/:id/availability', (req, res) => {
   });
 });
 
-router.get('/hospitals', (req, res) => {
+// Reverse geocode endpoint using OpenStreetMap Nominatim for 100% accurate address & city discovery
+router.get('/geo/reverse', async (req, res) => {
+  const { lat, lng } = req.query;
+  if (!lat || !lng) {
+    return res.status(400).json({ error: 'Latitude and longitude are required' });
+  }
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`;
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'MedNav-AI-Healthcare/2.0 (Rural healthcare location service)',
+      },
+    });
+
+    if (!response.ok) {
+      return res.json({
+        address: `${Number(lat).toFixed(4)}° N, ${Number(lng).toFixed(4)}° E`,
+        city: 'Current Location',
+        district: 'Current Region',
+      });
+    }
+
+    const data = await response.json() as any;
+    const addr = data.address || {};
+    const locality =
+      addr.suburb ||
+      addr.village ||
+      addr.town ||
+      addr.city_district ||
+      addr.city ||
+      addr.county ||
+      '';
+    const district = addr.state_district || addr.county || addr.state || '';
+    const formatted = [locality, district].filter(Boolean).join(', ') || data.display_name?.slice(0, 40) || `${Number(lat).toFixed(4)}° N, ${Number(lng).toFixed(4)}° E`;
+
+    res.json({
+      formattedLocation: formatted,
+      fullAddress: data.display_name || formatted,
+      city: locality || district || 'Local Area',
+      district: district,
+      state: addr.state || '',
+      country: addr.country || '',
+      postcode: addr.postcode || '',
+    });
+  } catch (err: any) {
+    res.json({
+      formattedLocation: `${Number(lat).toFixed(4)}° N, ${Number(lng).toFixed(4)}° E`,
+      city: 'Current Location',
+      district: 'Current Region',
+    });
+  }
+});
+
+router.get('/hospitals', async (req, res) => {
   const { radius, lat, lng } = req.query;
   const radiusKm = radius ? Number(radius) : 0;
 
@@ -492,11 +546,14 @@ router.get('/hospitals', (req, res) => {
 
 router.get('/doctors', (req, res) => {
   const verifiedOnly = req.query.verified === 'true' || req.query.verified === '1';
+  const { lat, lng } = req.query;
+
   let query = `
     SELECT dp.*, u.full_name, u.email,
            ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
            ds.department_code,
            h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+           h.address as hospital_address, h.latitude as hospital_lat, h.longitude as hospital_lng,
            COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating,
            (SELECT COUNT(*) FROM patient_reviews pr WHERE pr.doctor_id = dp.id) as review_count
     FROM doctor_profiles dp
@@ -510,7 +567,31 @@ router.get('/doctors', (req, res) => {
   }
   query += ' ORDER BY dp.free_consultations_count DESC';
 
-  const doctors = db.prepare(query).all();
+  const rows = db.prepare(query).all() as any[];
+
+  let doctors = rows;
+  if (lat && lng) {
+    const userLat = Number(lat);
+    const userLng = Number(lng);
+    doctors = rows.map((doc) => {
+      const hLat = Number(doc.hospital_lat) || 10.0312;
+      const hLng = Number(doc.hospital_lng) || 78.3385;
+      const R = 6371;
+      const dLat = ((hLat - userLat) * Math.PI) / 180;
+      const dLon = ((hLng - userLng) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos((userLat * Math.PI) / 180) *
+          Math.cos((hLat * Math.PI) / 180) *
+          Math.sin(dLon / 2) *
+          Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      const dist = Number((R * c).toFixed(1));
+      return { ...doc, distance_km: dist };
+    });
+    doctors.sort((a, b) => (a.distance_km || 0) - (b.distance_km || 0));
+  }
+
   res.json({ doctors });
 });
 

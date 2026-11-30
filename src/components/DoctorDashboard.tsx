@@ -170,38 +170,13 @@ export const DoctorDashboard: React.FC<Props> = ({ activeTab, onTabChange, lang 
     (c) => c.status !== 'completed' && c.status !== 'cancelled'
   );
 
-  // Fallback demo reviews if none in DB
-  const displayReviews = reviews.length > 0 ? reviews : [
-    {
-      id: 1,
-      patient_name: 'Murugesan V.',
-      rating: 5,
-      comment: 'Excellent doctor! Very patiently understood my knee pain and gave clear exercise guidance.',
-      created_at: '2026-11-18 10:30',
-      is_verified_visit: 1,
-    },
-    {
-      id: 2,
-      patient_name: 'Anandi R.',
-      rating: 5,
-      comment: 'Consulted via video call for rural clinic follow-up. Doctor was extremely kind and attentive.',
-      created_at: '2026-11-15 14:15',
-      is_verified_visit: 1,
-    },
-    {
-      id: 3,
-      patient_name: 'Kavitha S.',
-      rating: 4,
-      comment: 'Good diagnosis and prompt prescription. Clear explanation of symptoms.',
-      created_at: '2026-11-10 16:40',
-      is_verified_visit: 1,
-    },
-  ];
+  // Real database reviews only (no mock reviews)
+  const displayReviews = reviews;
 
-  const averageRating = (
+  const averageRating = displayReviews.length > 0 ? (
     displayReviews.reduce((sum, r) => sum + (Number(r.rating) || 5), 0) /
-    (displayReviews.length || 1)
-  ).toFixed(1);
+    displayReviews.length
+  ).toFixed(1) : '5.0';
 
   return (
     <div className="space-y-6">
@@ -533,29 +508,35 @@ export const DoctorDashboard: React.FC<Props> = ({ activeTab, onTabChange, lang 
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {displayReviews.slice(0, 3).map((r) => (
-                <div key={r.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900 text-xs">{r.patient_name}</span>
-                    <div className="flex items-center gap-0.5">
-                      {[...Array(5)].map((_, i) => (
-                        <Star
-                          key={i}
-                          className={`w-3 h-3 ${
-                            i < r.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
-                          }`}
-                        />
-                      ))}
+            {displayReviews.length === 0 ? (
+              <div className="text-center py-8 text-xs text-slate-500 bg-slate-50 rounded-2xl border border-slate-100 p-4">
+                No patient reviews recorded yet for your verified profile.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {displayReviews.slice(0, 3).map((r) => (
+                  <div key={r.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900 text-xs">{r.patient_name}</span>
+                      <div className="flex items-center gap-0.5">
+                        {[...Array(5)].map((_, i) => (
+                          <Star
+                            key={i}
+                            className={`w-3 h-3 ${
+                              i < r.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-600 line-clamp-3 italic">"{r.comment}"</p>
+                    <div className="text-[10px] text-slate-400 pt-2 border-t border-slate-200">
+                      {r.created_at?.slice(0, 10)} • Verified Consultation
                     </div>
                   </div>
-                  <p className="text-xs text-slate-600 line-clamp-3 italic">"{r.comment}"</p>
-                  <div className="text-[10px] text-slate-400 pt-2 border-t border-slate-200">
-                    {r.created_at?.slice(0, 10)} • Verified Consultation
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -817,38 +798,44 @@ export const DoctorDashboard: React.FC<Props> = ({ activeTab, onTabChange, lang 
             </div>
 
             <div className="space-y-4 pt-2">
-              {displayReviews.map((r) => (
-                <div key={r.id} className="p-4 rounded-2xl bg-white border border-sky-100 hover:border-sky-300 transition-all shadow-xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-full bg-sky-100 text-[#0284C7] font-bold flex items-center justify-center text-xs">
-                        {r.patient_name ? r.patient_name.charAt(0) : 'P'}
-                      </div>
-                      <div>
-                        <div className="font-bold text-slate-900 text-xs">{r.patient_name}</div>
-                        <div className="text-[10px] text-slate-400">
-                          {r.created_at?.slice(0, 10)} • Verified Consultation
+              {displayReviews.length === 0 ? (
+                <div className="text-center py-10 text-xs text-slate-500 bg-slate-50 rounded-2xl border border-slate-100 p-6">
+                  No patient reviews recorded yet for your profile. Patient feedback left after completed consultations will appear here automatically.
+                </div>
+              ) : (
+                displayReviews.map((r) => (
+                  <div key={r.id} className="p-4 rounded-2xl bg-white border border-sky-100 hover:border-sky-300 transition-all shadow-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-full bg-sky-100 text-[#0284C7] font-bold flex items-center justify-center text-xs">
+                          {r.patient_name ? r.patient_name.charAt(0) : 'P'}
+                        </div>
+                        <div>
+                          <div className="font-bold text-slate-900 text-xs">{r.patient_name}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {r.created_at?.slice(0, 10)} • Verified Consultation
+                          </div>
                         </div>
                       </div>
+
+                      <div className="flex items-center gap-1">
+                        {[...Array(5)].map((_, i) => (
+                          <Star
+                            key={i}
+                            className={`w-3.5 h-3.5 ${
+                              i < r.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {[...Array(5)].map((_, i) => (
-                        <Star
-                          key={i}
-                          className={`w-3.5 h-3.5 ${
-                            i < r.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-200'
-                          }`}
-                        />
-                      ))}
-                    </div>
+                    <p className="text-xs text-slate-700 leading-relaxed pl-11">
+                      "{r.comment}"
+                    </p>
                   </div>
-
-                  <p className="text-xs text-slate-700 leading-relaxed pl-11">
-                    "{r.comment}"
-                  </p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>

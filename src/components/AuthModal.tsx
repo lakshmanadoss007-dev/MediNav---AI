@@ -158,14 +158,12 @@ export const AuthModal: React.FC<Props> = ({
   };
 
   // Quick Demo Access Fast Track
-  const handleDemoSignIn = async (role: 'patient' | 'doctor' | 'admin') => {
+  const handleDemoSignIn = async (role: 'patient' | 'doctor') => {
     setError('');
     setLoading(true);
     try {
       const demoEmail =
-        role === 'admin'
-          ? 'admin@mednav.in'
-          : role === 'doctor'
+        role === 'doctor'
           ? 'doctor@mednav.in'
           : 'patient@mednav.in';
 
@@ -175,12 +173,12 @@ export const AuthModal: React.FC<Props> = ({
       } else {
         // Fallback for instant client-side testing if demo accounts not yet seeded in Supabase
         const fallbackUser: AuthUser = {
-          id: role === 'admin' ? 'admin-uuid-001' : role === 'doctor' ? 'doctor-uuid-002' : 'patient-uuid-003',
+          id: role === 'doctor' ? 'doctor-uuid-002' : 'patient-uuid-003',
           email: demoEmail,
           role: role,
-          full_name: role === 'admin' ? 'MedNav System Administrator' : role === 'doctor' ? 'Dr. Sarah Smith' : 'Ananya Sharma',
+          full_name: role === 'doctor' ? 'Dr. Rajesh Kumar' : 'Ananya Sharma',
           preferred_language: lang,
-          phone: '+91 98765 43210',
+          phone: role === 'doctor' ? '+91 94431 22001' : '+91 98765 43210',
         };
         onAuthenticated(fallbackUser);
       }
@@ -190,7 +188,7 @@ export const AuthModal: React.FC<Props> = ({
         id: `demo-${role}`,
         email: `${role}@mednav.in`,
         role,
-        full_name: role === 'admin' ? 'Administrator' : role === 'doctor' ? 'Dr. Sarah Smith' : 'Patient User',
+        full_name: role === 'doctor' ? 'Dr. Rajesh Kumar' : 'Patient User',
         preferred_language: lang,
       });
     } finally {
@@ -316,33 +314,27 @@ export const AuthModal: React.FC<Props> = ({
         {step === 'login' && (
           <div className="mb-6 p-4 rounded-2xl bg-[#f0f3bd]/40 border border-[#02c39a]/30">
             <div className="text-[11px] font-bold text-[#05668d] uppercase tracking-wider mb-2 flex items-center justify-between">
-              <span>⚡ One-Click Role Portals</span>
-              <span className="text-[10px] text-[#028090] font-normal">Supabase Sessions</span>
+              <span>⚡ One-Click Demo Login</span>
+              <span className="text-[10px] text-[#028090] font-normal">Verified Sessions</span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => handleDemoSignIn('patient')}
-                className="p-2.5 rounded-xl border border-[#02c39a]/40 bg-white hover:bg-[#f0f3bd]/30 flex flex-col items-center justify-center gap-1.5 transition-all text-center group cursor-pointer"
+                className="p-3 rounded-xl border border-[#02c39a]/40 bg-white hover:bg-[#f0f3bd]/30 flex flex-col items-center justify-center gap-1.5 transition-all text-center group cursor-pointer shadow-xs"
               >
-                <UserCheck className="w-4 h-4 text-[#00a896] group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] font-bold text-slate-800">Patient</span>
+                <UserCheck className="w-5 h-5 text-[#00a896] group-hover:scale-110 transition-transform" />
+                <span className="text-xs font-bold text-slate-800">Demo Patient</span>
+                <span className="text-[10px] text-slate-400">Rural Healthcare User</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleDemoSignIn('doctor')}
-                className="p-2.5 rounded-xl border border-[#028090]/40 bg-white hover:bg-[#f0f3bd]/30 flex flex-col items-center justify-center gap-1.5 transition-all text-center group cursor-pointer"
+                className="p-3 rounded-xl border border-[#028090]/40 bg-white hover:bg-[#f0f3bd]/30 flex flex-col items-center justify-center gap-1.5 transition-all text-center group cursor-pointer shadow-xs"
               >
-                <Stethoscope className="w-4 h-4 text-[#028090] group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] font-bold text-slate-800">Doctor</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDemoSignIn('admin')}
-                className="p-2.5 rounded-xl border border-[#05668d]/40 bg-white hover:bg-[#f0f3bd]/30 flex flex-col items-center justify-center gap-1.5 transition-all text-center group cursor-pointer"
-              >
-                <Shield className="w-4 h-4 text-[#05668d] group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] font-bold text-slate-800">Admin</span>
+                <Stethoscope className="w-5 h-5 text-[#028090] group-hover:scale-110 transition-transform" />
+                <span className="text-xs font-bold text-slate-800">Demo Doctor</span>
+                <span className="text-[10px] text-slate-400">Dr. Rajesh Kumar</span>
               </button>
             </div>
           </div>

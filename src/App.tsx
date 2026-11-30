@@ -243,7 +243,7 @@ export function App() {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pt-6 flex-1 items-start">
           {/* Sidebar (Left) */}
           <aside className="md:col-span-3 lg:col-span-2 space-y-4">
-            <nav className="space-y-1 bg-white p-3 rounded-3xl border border-slate-200/80 shadow-xs">
+            <nav className="space-y-2.5">
               {currentRole === 'doctor'
                 ? doctorSidebar.map((item) => {
                   const isSelected = doctorTab === item.id;
@@ -252,13 +252,15 @@ export function App() {
                       key={item.id}
                       type="button"
                       onClick={() => setDoctorTab(item.id as DoctorTab)}
-                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl font-bold text-xs transition-all cursor-pointer ${
+                      className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all cursor-pointer border ${
                         isSelected
-                          ? 'bg-[#2563EB] text-white shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                          ? 'bg-[#0284C7] text-white border-[#0284C7] shadow-md shadow-sky-500/20 translate-x-1'
+                          : 'bg-white text-slate-700 border-slate-200/90 hover:border-sky-300 hover:bg-sky-50/60 shadow-xs'
                       }`}
                     >
-                      {item.icon}
+                      <div className={`p-1.5 rounded-xl ${isSelected ? 'bg-white/20 text-white' : 'bg-sky-50 text-[#0284C7]'}`}>
+                        {item.icon}
+                      </div>
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -270,13 +272,15 @@ export function App() {
                       key={item.id}
                       type="button"
                       onClick={() => setPatientTab(item.id as PatientTab)}
-                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl font-bold text-xs transition-all cursor-pointer ${
+                      className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all cursor-pointer border ${
                         isSelected
-                          ? 'bg-[#2563EB] text-white shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                          ? 'bg-[#0284C7] text-white border-[#0284C7] shadow-md shadow-sky-500/20 translate-x-1'
+                          : 'bg-white text-slate-700 border-slate-200/90 hover:border-sky-300 hover:bg-sky-50/60 shadow-xs'
                       }`}
                     >
-                      {item.icon}
+                      <div className={`p-1.5 rounded-xl ${isSelected ? 'bg-white/20 text-white' : 'bg-sky-50 text-[#0284C7]'}`}>
+                        {item.icon}
+                      </div>
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -286,9 +290,11 @@ export function App() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-2xl cursor-pointer mt-2"
+                className="w-full flex items-center gap-3 px-4 py-3 text-xs font-bold text-rose-600 bg-white border border-rose-200/80 hover:bg-rose-50 hover:border-rose-300 rounded-2xl cursor-pointer shadow-xs transition-all mt-3"
               >
-                <LogOut className="w-4 h-4" />
+                <div className="p-1.5 rounded-xl bg-rose-50 text-rose-600">
+                  <LogOut className="w-4 h-4" />
+                </div>
                 <span>{copy.nav.logout}</span>
               </button>
             </nav>
