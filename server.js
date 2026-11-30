@@ -7,7 +7,8 @@ import path2 from "path";
 import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
 import path from "path";
-var dbPath = path.resolve(process.cwd(), "mednav.db");
+import os from "os";
+var dbPath = process.env.VERCEL ? path.join(os.tmpdir(), "mednav_serverless.db") : path.resolve(process.cwd(), "mednav.db");
 var db = new DatabaseSync(dbPath);
 db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA foreign_keys = ON");
@@ -1326,11 +1327,17 @@ router.get("/realtime/events", (req, res) => {
   registerRealtimeClient(res);
 });
 router.get("/config/integrations", (_req, res) => {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
+  const isSupabaseConfigured = Boolean(
+    supabaseUrl && supabaseUrl !== "https://your-project.supabase.co"
+  );
   res.json({
     ivrPhoneNumber: process.env.IVR_DEDICATED_PHONE || "+91-1800-425-6336",
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"),
     googleMapsConfigured: Boolean(process.env.MAPS_API_KEY && process.env.MAPS_API_KEY !== "MY_MAPS_API_KEY"),
-    mapsApiKey: process.env.MAPS_API_KEY || ""
+    mapsApiKey: process.env.MAPS_API_KEY || "",
+    supabaseConfigured: isSupabaseConfigured,
+    supabaseUrl: isSupabaseConfigured ? supabaseUrl : null
   });
 });
 router.post("/auth/register", (req, res) => {
