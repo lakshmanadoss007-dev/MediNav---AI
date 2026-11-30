@@ -1,8 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import bcrypt from 'bcryptjs';
 import path from 'path';
+import os from 'os';
 
-const dbPath = path.resolve(process.cwd(), 'mednav.db');
+const dbPath = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'mednav_serverless.db')
+  : path.resolve(process.cwd(), 'mednav.db');
 const db = new DatabaseSync(dbPath);
 
 db.exec('PRAGMA journal_mode = WAL');

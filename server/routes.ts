@@ -28,11 +28,19 @@ router.get('/realtime/events', (req, res) => {
 
 // System Config Status
 router.get('/config/integrations', (_req, res) => {
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+  const isSupabaseConfigured = Boolean(
+    supabaseUrl && 
+    supabaseUrl !== 'https://your-project.supabase.co'
+  );
+
   res.json({
     ivrPhoneNumber: process.env.IVR_DEDICATED_PHONE || '+91-1800-425-6336',
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
     googleMapsConfigured: Boolean(process.env.MAPS_API_KEY && process.env.MAPS_API_KEY !== 'MY_MAPS_API_KEY'),
     mapsApiKey: process.env.MAPS_API_KEY || '',
+    supabaseConfigured: isSupabaseConfigured,
+    supabaseUrl: isSupabaseConfigured ? supabaseUrl : null,
   });
 });
 

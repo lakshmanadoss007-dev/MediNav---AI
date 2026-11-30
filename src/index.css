@@ -2,70 +2,100 @@
 
 @layer base {
   :root {
-    /* MedNav AI Custom Theme Palette */
-    /* Baltic Blue: #05668d | Teal: #028090 | Verdigris: #00a896 | Mint Leaf: #02c39a | Cream: #f0f3bd */
-    --brand-baltic: #05668d;
-    --brand-teal: #028090;
-    --brand-verdigris: #00a896;
-    --brand-mint: #02c39a;
-    --brand-cream: #f0f3bd;
+    /* 
+      MedNav Clinical Department Color Palette:
+      1. Blue and Teal: Nurses, general clinical staff, lab & specialty teams (calm and trust)
+      2. Green: Surgery & OR (reduces glare & balances eye fatigue)
+      3. White, Gray, and Black: Traditional clinical wear, support/technical staff & neutral uniforms
+      4. Pink and Purple: Pediatrics, women's health & specialized departments
+    */
 
-    --brand-sky: #00a896;
-    --brand-sky-light: #f0f3bd;
-    --brand-sky-subtle: #f8faf5;
-    --brand-sky-dark: #05668d;
-    --brand-sky-accent: #02c39a;
-    --brand-indigo: #028090;
-    --page-bg: #f8fafc;
+    /* Blue & Teal (Clinical staff, general wards & lab) */
+    --brand-blue: #0284C7;
+    --brand-blue-dark: #0369A1;
+    --brand-blue-subtle: #E0F2FE;
+    --brand-teal: #0D9488;
+    --brand-teal-dark: #0F766E;
+    --brand-teal-light: #CCFBF1;
+
+    /* Green (Surgical & Operating Room) */
+    --brand-green: #10B981;
+    --brand-green-dark: #059669;
+    --brand-green-light: #D1FAE5;
+
+    /* White, Gray & Black (Traditional uniforms & tech support) */
+    --color-white: #FFFFFF;
+    --color-gray-50: #F8FAFC;
+    --color-gray-100: #F1F5F9;
+    --color-gray-200: #E2E8F0;
+    --color-gray-500: #64748B;
+    --color-gray-700: #334155;
+    --color-black: #0F172A;
+
+    /* Pink & Purple (Pediatrics & Women's Health) */
+    --brand-pink: #EC4899;
+    --brand-pink-light: #FCE7F3;
+    --brand-purple: #8B5CF6;
+    --brand-purple-dark: #6D28D9;
+    --brand-purple-light: #EDE9FE;
+
+    /* Mapping backward-compatible tokens */
+    --brand-sky: #0284C7;
+    --brand-sky-light: #CCFBF1;
+    --brand-sky-subtle: #F0FDFA;
+    --brand-sky-dark: #0F766E;
+    --brand-sky-accent: #10B981;
+    --brand-indigo: #0D9488;
+    --page-bg: #F8FAFC;
     --card-bg: #FFFFFF;
-    --card-border: #e2e8f0;
-    --text-primary: #05668d;
-    --text-secondary: #028090;
+    --card-border: #E2E8F0;
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
   }
 
   html {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #F8FAFC;
+    color: #0F172A;
     overflow-x: hidden;
   }
 
   body {
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #F8FAFC;
+    color: #0F172A;
   }
 }
 
-/* Reference UI/UX Medical Card */
+/* Reference UI/UX Medical Card - Clean White & Subtle Border */
 .ref-card {
   background: #FFFFFF;
-  border: 1px solid rgba(2, 195, 154, 0.2);
+  border: 1px solid #E2E8F0;
   border-radius: 20px;
-  box-shadow: 0 4px 20px -2px rgba(5, 102, 141, 0.06);
+  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.05);
   transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
 }
 
 .ref-card:hover {
-  box-shadow: 0 8px 24px -4px rgba(5, 102, 141, 0.12);
-  border-color: #02c39a;
+  box-shadow: 0 8px 24px -4px rgba(13, 148, 136, 0.12);
+  border-color: #99F6E4;
 }
 
 /* Reference Stat Metric Card */
 .ref-stat-card {
   background: #FFFFFF;
-  border: 1px solid rgba(2, 195, 154, 0.2);
+  border: 1px solid #E2E8F0;
   border-radius: 16px;
   padding: 18px;
   display: flex;
   align-items: center;
   gap: 16px;
-  box-shadow: 0 4px 16px -2px rgba(5, 102, 141, 0.05);
+  box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.04);
 }
 
 /* Popular Doctor Sidebar Card */
 .ref-doctor-list-card {
   background: #FFFFFF;
-  border: 1px solid rgba(2, 195, 154, 0.25);
+  border: 1px solid #E2E8F0;
   border-radius: 16px;
   padding: 12px 14px;
   display: flex;
@@ -76,9 +106,15 @@
 }
 
 .ref-doctor-list-card:hover {
-  background: #f0f3bd/20;
-  border-color: #00a896;
+  background: #F0FDFA;
+  border-color: #0D9488;
   transform: translateY(-1px);
+}
+
+/* Tabular Numerics for Charts and Statistics */
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom scrollbars */
@@ -90,9 +126,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #02c39a;
+  background: #0D9488;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #00a896;
+  background: #0F766E;
 }
