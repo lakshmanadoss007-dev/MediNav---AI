@@ -18,6 +18,8 @@ interface Props {
   doctors: DoctorItem[];
   lang: Language;
   patientLocation?: string;
+  userCoords?: { lat: number; lng: number } | null;
+  accuracyMeters?: number | null;
   onBookDoctor?: (doctorId: number) => void;
   onLocationUpdate?: (newLocation: string, lat?: number, lng?: number) => void;
 }
@@ -26,7 +28,9 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
   hospitals,
   doctors,
   lang,
-  patientLocation = 'Melur North, Madurai',
+  patientLocation = 'Detecting current GPS location...',
+  userCoords,
+  accuracyMeters,
   onBookDoctor,
   onLocationUpdate,
 }) => {
@@ -37,8 +41,8 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
   const [locPermissionDenied, setLocPermissionDenied] = useState(false);
   const [manualCity, setManualCity] = useState('');
 
-  // Radius Filter state: '5', '10', '15', '20', or 'all'
-  const [radiusKm, setRadiusKm] = useState<number>(20);
+  // Radius Filter state: default 50 km per requirement
+  const [radiusKm, setRadiusKm] = useState<number>(50);
 
   // Travel Destination Planner State
   const [travelDestination, setTravelDestination] = useState('');
@@ -131,8 +135,13 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
             <h2 className="text-2xl font-black text-slate-900 mt-1">
               {lang === 'ta' ? 'மருத்துவர்கள் & கிளினிக் வரைபடம்' : lang === 'hi' ? 'डॉक्टर और क्लिनिक मैप' : 'Doctors & Clinics Map'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Current Patient Location: <strong className="text-slate-800">{patientLocation}</strong>
+            <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
+              <span>Current Patient Location: <strong className="text-slate-800">{patientLocation}</strong></span>
+              {accuracyMeters != null && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                  ±{accuracyMeters}m GPS accuracy
+                </span>
+              )}
             </p>
           </div>
 
@@ -275,17 +284,19 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
               loading="lazy"
               src={`https://www.google.com/maps?q=${
                 travelRouteMode && travelDestination
-                  ? encodeURIComponent(travelDestination + ', Tamil Nadu')
+                  ? encodeURIComponent(travelDestination)
                   : selectedHosp
                   ? `${selectedHosp.latitude},${selectedHosp.longitude}`
-                  : '10.0312,78.3385'
+                  : userCoords
+                  ? `${userCoords.lat},${userCoords.lng}`
+                  : '13.0827,80.2707'
               }&z=13&output=embed`}
             />
 
             <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-md p-2.5 rounded-xl border border-sky-100 text-[11px] shadow-sm">
               <span className="font-bold text-[#0284C7] block">Google Maps Proximity Satellite Active</span>
               <span className="text-slate-500">
-                Coordinates: {selectedHosp ? `${selectedHosp.latitude}, ${selectedHosp.longitude}` : '10.0312, 78.3385'}
+                Coordinates: {selectedHosp ? `${selectedHosp.latitude}, ${selectedHosp.longitude}` : userCoords ? `${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)}` : 'Detecting GPS...'}
               </span>
             </div>
           </div>

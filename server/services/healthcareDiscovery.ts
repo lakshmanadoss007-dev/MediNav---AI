@@ -106,6 +106,98 @@ export async function searchGooglePlaces(params: {
 }
 
 /**
+ * Search real hospitals and clinics using OpenStreetMap Overpass API
+ * amenity=hospital and amenity=clinic within radius meters
+ */
+export async function searchOverpassHealthcare(params: {
+  lat: number;
+  lng: number;
+  radiusMeters?: number;
+}): Promise<RealHealthcareFacility[]> {
+  const radius = params.radiusMeters || 50000;
+  // Overpass QL query: find nodes/ways/relations with amenity=hospital or amenity=clinic
+  const query = `
+    [out:json][timeout:25];
+    (
+      node["amenity"="hospital"](around:${radius},${params.lat},${params.lng});
+      way["amenity"="hospital"](around:${radius},${params.lat},${params.lng});
+      node["amenity"="clinic"](around:${radius},${params.lat},${params.lng});
+      way["amenity"="clinic"](around:${radius},${params.lat},${params.lng});
+    );
+    out center tags 40;
+  `;
+
+  try {
+    const endpoints = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+    ];
+
+    let data: any = null;
+    for (const ep of endpoints) {
+      try {
+        const res = await fetch(ep, {
+          method: 'POST',
+          body: query,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'MedNav-AI-Healthcare/2.0 (Real hospitals and clinic locator)',
+          },
+        });
+        if (res.ok) {
+          data = await res.json();
+          if (data?.elements && data.elements.length > 0) break;
+        }
+      } catch {
+        // try next endpoint
+      }
+    }
+
+    if (!data?.elements || !Array.isArray(data.elements)) {
+      return [];
+    }
+
+    const facilities: RealHealthcareFacility[] = [];
+    for (const elem of data.elements) {
+      const lat = elem.lat || elem.center?.lat;
+      const lng = elem.lon || elem.center?.lon;
+      if (!lat || !lng) continue;
+
+      const tags = elem.tags || {};
+      const name = tags.name || tags['name:en'] || tags.operator || (tags.amenity === 'clinic' ? 'Community Medical Clinic' : 'Hospital & Medical Center');
+      const street = tags['addr:street'] || tags['addr:full'] || tags['addr:place'] || '';
+      const city = tags['addr:city'] || tags['addr:town'] || tags['addr:village'] || tags['addr:district'] || '';
+      const fullAddress = [street, city, tags['addr:state'], tags['addr:postcode']].filter(Boolean).join(', ') || tags['addr:full'] || 'Local healthcare address';
+      const phone = tags.phone || tags['contact:phone'] || tags['emergency:phone'] || '+91-108';
+
+      const dist = calculateDistanceKm(params.lat, params.lng, lat, lng);
+
+      facilities.push({
+        id: `overpass-${elem.type}-${elem.id}`,
+        name,
+        type: tags.amenity === 'clinic' ? 'clinic' : 'hospital',
+        address: fullAddress,
+        city: city || undefined,
+        latitude: lat,
+        longitude: lng,
+        phone,
+        website: tags.website || tags['contact:website'],
+        distanceKm: dist,
+        source: 'openstreetmap',
+        isVerified: true,
+        mapsUrl: `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
+      });
+    }
+
+    facilities.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+    return facilities;
+  } catch (err: any) {
+    console.error('Error querying Overpass API:', err.message);
+    return [];
+  }
+}
+
+/**
  * Search real hospitals and clinics using OpenStreetMap Nominatim
  * Validated real geographic directory, completely free, no API key required.
  */

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   Calendar,
   Clock,
@@ -8,6 +8,10 @@ import {
   FileText,
   UserCheck,
   CheckCircle,
+  MapPin,
+  Navigation,
+  RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import { AuthUser, DoctorItem, Language } from '../types';
 import { apiFetch } from '../lib/api';
@@ -22,8 +26,8 @@ import { AppointmentBookingModal } from './AppointmentBookingModal';
 import { VideoConsultationModal } from './VideoConsultationModal';
 import { CampDetailModal } from './CampDetailModal';
 import { AiChatbotPanel } from './AiChatbotPanel';
-
 import { NearbyHospitalsMap } from './NearbyHospitalsMap';
+import { useLiveLocation } from '../hooks/useLiveLocation';
 
 export type PatientTab =
   | 'overview'
@@ -67,11 +71,44 @@ export const PatientDashboard: React.FC<Props> = ({
   const copy = t(lang);
   const patientName = user?.full_name || 'Masud Rana';
 
+  // Live High-Accuracy Location Hook with continuous watch
+  const liveLoc = useLiveLocation(useCallback((coords, address) => {
+    // When real location detected, refresh hospitals and doctors biased around coordinates
+    void loadLocationSpecificData(coords.lat, coords.lng);
+    if (user) {
+      void apiFetch('/api/auth/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ location: address }),
+      }).catch(() => {});
+    }
+  }, [user]));
+
+  const loadLocationSpecificData = async (lat?: number, lng?: number) => {
+    try {
+      const docUrl = lat && lng ? `/api/doctors?lat=${lat}&lng=${lng}` : '/api/doctors';
+      const hospUrl = lat && lng ? `/api/hospitals?lat=${lat}&lng=${lng}&radius=50` : '/api/hospitals';
+
+      const [docRes, hospRes] = await Promise.all([
+        apiFetch<{ doctors: DoctorItem[] }>(docUrl),
+        apiFetch<{ hospitals: any[] }>(hospUrl),
+      ]);
+      if (docRes.doctors) setDoctors(docRes.doctors);
+      if (hospRes.hospitals) setHospitals(hospRes.hospitals);
+    } catch {
+      // Graceful fallback
+    }
+  };
+
   const loadData = async () => {
     try {
+      const lat = liveLoc.coords?.lat;
+      const lng = liveLoc.coords?.lng;
+      const docUrl = lat && lng ? `/api/doctors?lat=${lat}&lng=${lng}` : '/api/doctors';
+      const hospUrl = lat && lng ? `/api/hospitals?lat=${lat}&lng=${lng}&radius=50` : '/api/hospitals';
+
       const [docRes, hospRes, ovRes] = await Promise.all([
-        apiFetch<{ doctors: DoctorItem[] }>('/api/doctors'),
-        apiFetch<{ hospitals: any[] }>('/api/hospitals'),
+        apiFetch<{ doctors: DoctorItem[] }>(docUrl),
+        apiFetch<{ hospitals: any[] }>(hospUrl),
         apiFetch<{ reports: any[]; consultations: any[]; communityCamps: any[] }>('/api/patient/overview'),
       ]);
       setDoctors(docRes.doctors || []);
@@ -83,6 +120,11 @@ export const PatientDashboard: React.FC<Props> = ({
       // Graceful fallback
     }
   };
+
+  // Ask for location permission immediately as soon as patient enters dashboard after Sign In
+  useEffect(() => {
+    liveLoc.requestPosition();
+  }, []);
 
   useEffect(() => {
     void loadData();
@@ -240,7 +282,9 @@ export const PatientDashboard: React.FC<Props> = ({
           hospitals={hospitals}
           doctors={doctors}
           lang={lang}
-          patientLocation={user?.location || 'Madurai District'}
+          patientLocation={liveLoc.address || user?.location || 'Detecting Live GPS...'}
+          userCoords={liveLoc.coords}
+          accuracyMeters={liveLoc.accuracyMeters}
           onBookDoctor={handleBookDoctor}
           onLocationUpdate={(loc, lat, lng) => {
             if (user) {
@@ -250,11 +294,7 @@ export const PatientDashboard: React.FC<Props> = ({
               });
             }
             if (lat !== undefined && lng !== undefined) {
-              void apiFetch<{ hospitals: any[] }>(`/api/hospitals?lat=${lat}&lng=${lng}`).then((res) => {
-                if (res.hospitals && res.hospitals.length > 0) {
-                  setHospitals(res.hospitals);
-                }
-              }).catch(() => {});
+              void loadLocationSpecificData(lat, lng);
             }
           }}
         />
@@ -276,6 +316,7 @@ export const PatientDashboard: React.FC<Props> = ({
         <BodyPartSelectionPage
           doctors={doctors}
           lang={lang}
+          patientLocation={liveLoc.address || user?.location || 'Detecting Live GPS...'}
           onBookDoctor={handleBookDoctor}
           onStartVideoCall={(doc) => setActiveVideoCallDoctor(doc)}
         />
@@ -302,7 +343,7 @@ export const PatientDashboard: React.FC<Props> = ({
       <div className="space-y-6">
         <AiChatbotPanel
           lang={lang}
-          patientLocation={user?.location || 'Madurai District'}
+          patientLocation={liveLoc.address || user?.location || 'Detecting Live GPS...'}
           onBookDoctor={(docId) => handleBookDoctor(docId)}
         />
         {bookingDoctor && (
@@ -499,6 +540,75 @@ export const PatientDashboard: React.FC<Props> = ({
   // ================= MAIN PATIENT DASHBOARD =================
   return (
     <div className="space-y-6">
+      {/* 0. LIVE GPS LOCATION & ACCURACY STATUS BANNER */}
+      {liveLoc.status === 'denied' || liveLoc.status === 'unavailable' || liveLoc.status === 'timeout' ? (
+        <div className="p-4 sm:p-5 rounded-3xl bg-amber-50 border-2 border-amber-300 text-amber-900 shadow-sm space-y-2.5 animate-in fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 font-extrabold text-sm text-amber-900">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+              <span>Please turn on location to find hospitals and specialist doctors near you</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => liveLoc.requestPosition()}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs cursor-pointer shadow-xs flex items-center gap-2 transition-all"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry GPS Location</span>
+            </button>
+          </div>
+          <p className="text-xs text-amber-800 leading-relaxed">
+            {liveLoc.errorMessage || 'Accurate device GPS is required to list genuine nearby hospitals and calculate real distance in kilometers. To enable: Click the lock or settings icon in your browser address bar and set Location to "Allow".'}
+          </p>
+        </div>
+      ) : liveLoc.status === 'granted' && liveLoc.coords ? (
+        <div className="p-4 rounded-3xl bg-emerald-50/80 border border-emerald-200 text-emerald-950 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Navigation className="w-5 h-5 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-emerald-900 uppercase tracking-wide">Live High-Accuracy Location Active</span>
+                {liveLoc.accuracyMeters != null && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    ±{liveLoc.accuracyMeters} meters accuracy
+                  </span>
+                )}
+              </div>
+              <div className="text-xs font-bold text-slate-800 mt-0.5">
+                {liveLoc.address}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => liveLoc.requestPosition()}
+              className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-emerald-100/60 border border-emerald-300 text-emerald-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh Location</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 rounded-3xl bg-sky-50 border border-sky-200 text-sky-950 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs font-bold text-sky-900">
+            <RefreshCw className="w-4 h-4 text-[#0284C7] animate-spin" />
+            <span>Detecting high-accuracy device location via GPS...</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => liveLoc.requestPosition()}
+            className="px-3 py-1 rounded-xl bg-[#0284C7] text-white text-xs font-bold"
+          >
+            Allow Location
+          </button>
+        </div>
+      )}
+
       {/* Real-time Connection Indicator & Helpline Bar */}
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
