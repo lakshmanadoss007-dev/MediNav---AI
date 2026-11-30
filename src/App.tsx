@@ -50,6 +50,7 @@ export function App() {
   // Navigation states
   const [patientTab, setPatientTab] = useState<PatientTab>('overview');
   const [doctorTab, setDoctorTab] = useState<DoctorTab>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Sync Supabase AuthContext user
   useEffect(() => {
@@ -168,11 +169,21 @@ export function App() {
       {/* Main Container */}
       <div className="max-w-[1440px] mx-auto w-full p-4 sm:p-6 lg:p-8 flex-1 flex flex-col">
         {/* Top Header Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-200/80 bg-white/90 backdrop-blur-md px-6 py-4 rounded-3xl shadow-xs">
-          {/* Brand Logo & Name */}
-          <MedNavLogo variant="full" size="md" />
+        <header className="flex items-center justify-between gap-3 pb-4 sm:pb-6 border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-4 sm:px-6 py-3 sm:py-4 rounded-3xl shadow-xs">
+          {/* Left: Mobile Menu Trigger + Brand Logo */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="md:hidden p-2 rounded-2xl bg-sky-50 text-[#0284C7] hover:bg-sky-100 transition-colors cursor-pointer border border-sky-100"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <MedNavLogo variant="full" size="md" />
+          </div>
 
-          {/* Center: Search Bar */}
+          {/* Center: Search Bar (Desktop) */}
           <div className="relative flex-1 max-w-md hidden lg:block">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
             <input
@@ -185,49 +196,49 @@ export function App() {
           </div>
 
           {/* Right: Language Selector + Notification + User Avatar & Role */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4">
             {/* Compulsory 3 Languages Selector: English, Tamil, Hindi */}
-            <div className="flex items-center p-1 bg-slate-100 rounded-2xl border border-slate-200">
+            <div className="flex items-center p-0.5 sm:p-1 bg-slate-100 rounded-2xl border border-slate-200">
               <button
                 type="button"
                 onClick={() => handleLanguageChange('en')}
-                className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer transition-all ${lang === 'en' ? 'bg-[#2563EB] text-white shadow-xs' : 'text-slate-600 hover:text-[#2563EB]'
+                className={`px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer transition-all ${lang === 'en' ? 'bg-[#2563EB] text-white shadow-xs' : 'text-slate-600 hover:text-[#2563EB]'
                   }`}
               >
-                English
+                EN
               </button>
               <button
                 type="button"
                 onClick={() => handleLanguageChange('ta')}
-                className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer transition-all ${lang === 'ta' ? 'bg-[#2563EB] text-white shadow-xs' : 'text-slate-600 hover:text-[#2563EB]'
+                className={`px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer transition-all ${lang === 'ta' ? 'bg-[#2563EB] text-white shadow-xs' : 'text-slate-600 hover:text-[#2563EB]'
                   }`}
               >
-                தமிழ்
+                தமி
               </button>
               <button
                 type="button"
                 onClick={() => handleLanguageChange('hi')}
-                className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer transition-all ${lang === 'hi' ? 'bg-[#2563EB] text-white shadow-xs' : 'text-slate-600 hover:text-[#2563EB]'
+                className={`px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer transition-all ${lang === 'hi' ? 'bg-[#2563EB] text-white shadow-xs' : 'text-slate-600 hover:text-[#2563EB]'
                   }`}
               >
-                हिंदी
+                हिं
               </button>
             </div>
 
             {/* Notification Bell */}
-            <div className="relative cursor-pointer p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors">
-              <Bell className="w-5 h-5 text-slate-600" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2563EB]" />
+            <div className="relative cursor-pointer p-1.5 sm:p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors">
+              <Bell className="w-4 h-4 sm:w-5 sm:h-5 text-slate-600" />
+              <span className="absolute top-1 sm:top-1.5 right-1 sm:right-1.5 w-2 h-2 rounded-full bg-[#2563EB]" />
             </div>
 
             {/* User Profile Pill */}
-            <div className="flex items-center gap-3 pl-3 border-l border-slate-200">
+            <div className="flex items-center gap-2 sm:gap-3 pl-2 sm:pl-3 border-l border-slate-200">
               <img
                 src={user?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
                 alt={user?.full_name}
-                className="w-10 h-10 rounded-full object-cover border-2 border-blue-200"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full object-cover border-2 border-blue-200"
               />
-              <div className="text-left hidden md:block">
+              <div className="text-left hidden sm:block">
                 <div className="text-xs font-extrabold text-slate-900 leading-tight">
                   {user?.full_name || 'Masud Rana'}
                 </div>
@@ -239,10 +250,100 @@ export function App() {
           </div>
         </header>
 
+        {/* Mobile Navigation Drawer Overlay */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 md:hidden bg-slate-900/60 backdrop-blur-xs flex animate-in fade-in">
+            <div className="w-4/5 max-w-xs bg-white h-full p-5 shadow-2xl flex flex-col justify-between overflow-y-auto">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <MedNavLogo variant="full" size="sm" />
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="p-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-sky-50 border border-sky-100 flex items-center gap-3">
+                  <img
+                    src={user?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
+                    alt={user?.full_name}
+                    className="w-10 h-10 rounded-full object-cover border-2 border-sky-200"
+                  />
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{user?.full_name}</div>
+                    <div className="text-[10px] text-[#0284C7] font-semibold capitalize">{user?.role === 'doctor' ? 'Medical Doctor' : 'Patient'}</div>
+                  </div>
+                </div>
+
+                <nav className="space-y-2">
+                  {currentRole === 'doctor'
+                    ? doctorSidebar.map((item) => {
+                        const isSelected = doctorTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setDoctorTab(item.id as DoctorTab);
+                              setMobileMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl font-bold text-xs transition-all text-left ${
+                              isSelected
+                                ? 'bg-[#0284C7] text-white shadow-xs'
+                                : 'bg-slate-50 text-slate-700 hover:bg-sky-50'
+                            }`}
+                          >
+                            {item.icon}
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })
+                    : patientSidebar.map((item) => {
+                        const isSelected = patientTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setPatientTab(item.id as PatientTab);
+                              setMobileMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl font-bold text-xs transition-all text-left ${
+                              isSelected
+                                ? 'bg-[#0284C7] text-white shadow-xs'
+                                : 'bg-slate-50 text-slate-700 hover:bg-sky-50'
+                            }`}
+                          >
+                            {item.icon}
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                </nav>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-rose-600 bg-rose-50 rounded-2xl"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{copy.nav.logout}</span>
+                </button>
+              </div>
+            </div>
+            <div className="flex-1" onClick={() => setMobileMenuOpen(false)} />
+          </div>
+        )}
+
         {/* Dashboard Body Grid: Sidebar Left + Content Right */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pt-6 flex-1 items-start">
-          {/* Sidebar (Left) */}
-          <aside className="md:col-span-3 lg:col-span-2 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 pt-4 sm:pt-6 flex-1 items-start pb-20 md:pb-0">
+          {/* Sidebar (Desktop Left) */}
+          <aside className="hidden md:block md:col-span-4 lg:col-span-3 space-y-4">
             <nav className="space-y-2.5">
               {currentRole === 'doctor'
                 ? doctorSidebar.map((item) => {
@@ -301,7 +402,7 @@ export function App() {
           </aside>
 
           {/* Main Dashboard Display (Right Area) */}
-          <main className="md:col-span-9 lg:col-span-10">
+          <main className="md:col-span-8 lg:col-span-9 w-full min-w-0">
             {currentRole === 'admin' ? (
               <AdminDashboard lang={lang} />
             ) : currentRole === 'doctor' ? (
@@ -318,6 +419,105 @@ export function App() {
               />
             )}
           </main>
+        </div>
+
+        {/* Mobile Bottom Navigation Bar (Patient & Doctor Quick Access on Small Screens) */}
+        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2 flex items-center justify-around shadow-lg">
+          {currentRole === 'doctor' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setDoctorTab('overview')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  doctorTab === 'overview' ? 'text-[#0284C7]' : 'text-slate-500'
+                }`}
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                <span>Dashboard</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDoctorTab('consultations')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  doctorTab === 'consultations' ? 'text-[#0284C7]' : 'text-slate-500'
+                }`}
+              >
+                <Calendar className="w-4 h-4" />
+                <span>Appointments</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDoctorTab('camps')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  doctorTab === 'camps' ? 'text-[#0284C7]' : 'text-slate-500'
+                }`}
+              >
+                <Tent className="w-4 h-4" />
+                <span>Camps</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDoctorTab('reviews')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  doctorTab === 'reviews' ? 'text-[#0284C7]' : 'text-slate-500'
+                }`}
+              >
+                <Star className="w-4 h-4" />
+                <span>Reviews</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setPatientTab('overview')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  patientTab === 'overview' ? 'text-[#0284C7]' : 'text-slate-500'
+                }`}
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                <span>Home</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatientTab('nearbyHospitals')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  patientTab === 'nearbyHospitals' ? 'text-[#0284C7]' : 'text-slate-500'
+                }`}
+              >
+                <MapPin className="w-4 h-4" />
+                <span>Hospitals</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatientTab('doctors')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  patientTab === 'doctors' ? 'text-[#0284C7]' : 'text-slate-500'
+                }`}
+              >
+                <Stethoscope className="w-4 h-4" />
+                <span>Doctors</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPatientTab('aiAssistant')}
+                className={`flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                  patientTab === 'aiAssistant' ? 'text-[#16A34A]' : 'text-slate-500'
+                }`}
+              >
+                <Bot className="w-4 h-4" />
+                <span>AI Assist</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-slate-500"
+              >
+                <Menu className="w-4 h-4" />
+                <span>More</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
