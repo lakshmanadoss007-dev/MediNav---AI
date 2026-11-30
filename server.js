@@ -4,13 +4,13 @@ import express from "express";
 import path2 from "path";
 
 // server/db.ts
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
 import path from "path";
 var dbPath = path.resolve(process.cwd(), "mednav.db");
-var db = new Database(dbPath);
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+var db = new DatabaseSync(dbPath);
+db.exec("PRAGMA journal_mode = WAL");
+db.exec("PRAGMA foreign_keys = ON");
 function initDatabase() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -18,7 +18,7 @@ function initDatabase() {
       email TEXT UNIQUE NOT NULL,
       phone TEXT,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('patient', 'doctor')),
+      role TEXT NOT NULL CHECK(role IN ('patient', 'doctor', 'admin')),
       full_name TEXT NOT NULL,
       preferred_language TEXT NOT NULL DEFAULT 'en' CHECK(preferred_language IN ('en', 'ta', 'hi')),
       avatar_url TEXT,
@@ -26,6 +26,18 @@ function initDatabase() {
       reset_token TEXT,
       reset_expires TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS pregnancy_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      lmp_date TEXT,
+      edd_date TEXT,
+      ultrasound_week INTEGER,
+      ultrasound_date TEXT,
+      notes TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS patient_profiles (
@@ -418,6 +430,16 @@ function seedDatabase() {
     "/src/assets/images/doctor_avatar_neuro_1795014758112.jpg",
     1
   ).lastInsertRowid);
+  insertUser.run(
+    "admin@mednav.in",
+    "+91-98400-00108",
+    hash,
+    "admin",
+    "MedNav Administrator",
+    "en",
+    "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=300&q=80",
+    1
+  );
   const insertPatProfile = db.prepare(`
     INSERT INTO patient_profiles (user_id, age, gender, village, district, location_coordinates, blood_group, medical_history, emergency_contact, consent_accepted)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -536,7 +558,7 @@ var db_default = db;
 // server/routes.ts
 import { Router } from "express";
 import bcrypt2 from "bcryptjs";
-import crypto from "crypto";
+import crypto from "node:crypto";
 
 // server/auth.ts
 import jwt from "jsonwebtoken";
@@ -556,7 +578,7 @@ function signToken(user) {
 }
 function extractToken(req) {
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
+  if (authHeader?.startsWith("Bearer ")) {
     return authHeader.slice(7);
   }
   const cookieHeader = req.headers.cookie;
@@ -574,7 +596,7 @@ function optionalAuth(req, _res, next) {
     try {
       const payload = jwt.verify(token, JWT_SECRET);
       const row = db_default.prepare("SELECT id, email, role, full_name, preferred_language, avatar_url, phone, is_active FROM users WHERE id = ?").get(payload.id);
-      if (row && row.is_active === 1) {
+      if (row?.is_active === 1) {
         req.user = {
           id: row.id,
           email: row.email,
@@ -651,35 +673,38 @@ function detectRedFlags(text, severity = 5) {
   if (severity >= 9) return true;
   return RED_FLAG_PATTERNS.some((re) => re.test(text));
 }
-function evaluateSpecialistRecommendation(input) {
-  const textLower = (input.symptomText || "").toLowerCase();
-  const subLower = (input.affectedSubarea || "").toLowerCase();
-  const cat = (input.bodyCategory || "").toUpperCase();
-  let specCode = "GEN";
+function determineSpecializationCode(textLower, subLower, cat) {
   if (textLower.includes("chest") || textLower.includes("heart") || textLower.includes("palpitation") || textLower.includes("\u0BA8\u0BC6\u0B9E\u0BCD\u0B9A\u0BC1") || textLower.includes("\u0B87\u0BA4\u0BAF\u0BAE\u0BCD") || textLower.includes("\u0938\u0940\u0928\u0947") || textLower.includes("\u0926\u093F\u0932") || subLower.includes("chest") || subLower.includes("heart")) {
-    specCode = "CARDIO";
-  } else if (textLower.includes("breath") || textLower.includes("cough") || textLower.includes("asthma") || textLower.includes("wheezing") || textLower.includes("\u0BAE\u0BC2\u0B9A\u0BCD\u0B9A\u0BC1") || textLower.includes("\u0B87\u0BB0\u0BC1\u0BAE\u0BB2\u0BCD") || textLower.includes("\u0938\u093E\u0902\u0938") || textLower.includes("\u0916\u093E\u0902\u0938\u0940")) {
-    specCode = "PULMO";
-  } else if (cat === "LEGS" || cat === "HANDS" || textLower.includes("knee") || textLower.includes("joint") || textLower.includes("bone") || textLower.includes("fracture") || textLower.includes("ankle") || textLower.includes("shoulder") || textLower.includes("elbow") || textLower.includes("wrist") || textLower.includes("back") || textLower.includes("waist") || textLower.includes("neck") || textLower.includes("\u0BAE\u0BC1\u0BB4\u0B99\u0BCD\u0B95\u0BBE\u0BB2\u0BCD") || textLower.includes("\u0BAE\u0BC2\u0B9F\u0BCD\u0B9F\u0BC1") || textLower.includes("\u0B8E\u0BB2\u0BC1\u0BAE\u0BCD\u0BAA\u0BC1") || textLower.includes("\u0BA4\u0BCB\u0BB3\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BC8") || textLower.includes("\u0918\u0941\u091F\u0928\u093E") || textLower.includes("\u0939\u0921\u094D\u0921\u0940") || textLower.includes("\u091C\u094B\u0921\u093C") || textLower.includes("\u0915\u092E\u0930") || subLower.includes("knee") || subLower.includes("ankle") || subLower.includes("shoulder") || subLower.includes("wrist") || subLower.includes("elbow") || subLower.includes("back") || subLower.includes("waist") || subLower.includes("neck")) {
-    specCode = "ORTHO";
-  } else if (textLower.includes("skin") || textLower.includes("rash") || textLower.includes("itch") || textLower.includes("wound") || textLower.includes("\u0BA4\u0BCB\u0BB2\u0BCD") || textLower.includes("\u0B85\u0BB0\u0BBF\u0BAA\u0BCD\u0BAA\u0BC1") || textLower.includes("\u0924\u094D\u0935\u091A\u093E") || textLower.includes("\u0916\u0941\u091C\u0932\u0940") || subLower.includes("palm") || subLower.includes("scalp")) {
-    specCode = "DERM";
-  } else if (textLower.includes("eye") || textLower.includes("vision") || textLower.includes("\u0B95\u0BA3\u0BCD") || textLower.includes("\u0BAA\u0BBE\u0BB0\u0BCD\u0BB5\u0BC8") || textLower.includes("\u0906\u0902\u0916") || textLower.includes("\u0926\u0943\u0937\u094D\u091F\u093F") || subLower.includes("eyes")) {
-    specCode = "EYE";
-  } else if (textLower.includes("ear") || textLower.includes("nose") || textLower.includes("throat") || textLower.includes("sinus") || textLower.includes("\u0B95\u0BBE\u0BA4\u0BC1") || textLower.includes("\u0BAE\u0BC2\u0B95\u0BCD\u0B95\u0BC1") || textLower.includes("\u0BA4\u0BCA\u0BA3\u0BCD\u0B9F\u0BC8") || textLower.includes("\u0915\u093E\u0928") || textLower.includes("\u0928\u093E\u0915") || textLower.includes("\u0917\u0932\u093E") || subLower.includes("ears") || subLower.includes("nose")) {
-    specCode = "ENT";
-  } else if (textLower.includes("tooth") || textLower.includes("teeth") || textLower.includes("gum") || textLower.includes("\u0BAA\u0BB2\u0BCD") || textLower.includes("\u0B88\u0BB1\u0BC1") || textLower.includes("\u0926\u093E\u0902\u0924") || subLower.includes("mouth") || subLower.includes("teeth")) {
-    specCode = "DENTAL";
-  } else if (textLower.includes("stomach") || textLower.includes("acid") || textLower.includes("vomit") || textLower.includes("digest") || textLower.includes("\u0BB5\u0BAF\u0BBF\u0BB1\u0BC1") || textLower.includes("\u0B85\u0B9C\u0BC0\u0BB0\u0BA3\u0BAE\u0BCD") || textLower.includes("\u092A\u0947\u091F") || subLower.includes("stomach")) {
-    specCode = "GASTRO";
-  } else if (textLower.includes("headache") || textLower.includes("dizzy") || textLower.includes("migraine") || textLower.includes("nerve") || textLower.includes("\u0BA4\u0BB2\u0BC8\u0BB5\u0BB2\u0BBF") || textLower.includes("\u0BAE\u0BAF\u0B95\u0BCD\u0B95\u0BAE\u0BCD") || textLower.includes("\u0938\u093F\u0930\u0926\u0930\u094D\u0926") || textLower.includes("\u091A\u0915\u094D\u0915\u0930") || subLower.includes("forehead")) {
-    specCode = "NEURO";
+    return "CARDIO";
   }
-  const specRow = db_default.prepare("SELECT id, name_en, name_ta, name_hi, department_code FROM doctor_specializations WHERE department_code = ?").get(specCode);
-  const specializationName = specRow?.name_en || "General Physician";
-  const specializationNameTa = specRow?.name_ta || "\u0BAA\u0BCA\u0BA4\u0BC1 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BCD";
-  const specializationNameHi = specRow?.name_hi || "\u0938\u093E\u092E\u093E\u0928\u094D\u092F \u091A\u093F\u0915\u093F\u0924\u094D\u0938\u0915";
-  let verifiedDoctor = db_default.prepare(`
+  if (textLower.includes("breath") || textLower.includes("cough") || textLower.includes("asthma") || textLower.includes("wheezing") || textLower.includes("\u0BAE\u0BC2\u0B9A\u0BCD\u0B9A\u0BC1") || textLower.includes("\u0B87\u0BB0\u0BC1\u0BAE\u0BB2\u0BCD") || textLower.includes("\u0938\u093E\u0902\u0938") || textLower.includes("\u0916\u093E\u0902\u0938\u0940")) {
+    return "PULMO";
+  }
+  if (cat === "LEGS" || cat === "HANDS" || textLower.includes("knee") || textLower.includes("joint") || textLower.includes("bone") || textLower.includes("fracture") || textLower.includes("ankle") || textLower.includes("shoulder") || textLower.includes("elbow") || textLower.includes("wrist") || textLower.includes("back") || textLower.includes("waist") || textLower.includes("neck") || textLower.includes("\u0BAE\u0BC1\u0BB4\u0B99\u0BCD\u0B95\u0BBE\u0BB2\u0BCD") || textLower.includes("\u0BAE\u0BC2\u0B9F\u0BCD\u0B9F\u0BC1") || textLower.includes("\u0B8E\u0BB2\u0BC1\u0BAE\u0BCD\u0BAA\u0BC1") || textLower.includes("\u0BA4\u0BCB\u0BB3\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BC8") || textLower.includes("\u0918\u0941\u091F\u0928\u093E") || textLower.includes("\u0939\u0921\u094D\u0921\u0940") || textLower.includes("\u091C\u094B\u0921\u093C") || textLower.includes("\u0915\u092E\u0930") || subLower.includes("knee") || subLower.includes("ankle") || subLower.includes("shoulder") || subLower.includes("wrist") || subLower.includes("elbow") || subLower.includes("back") || subLower.includes("waist") || subLower.includes("neck")) {
+    return "ORTHO";
+  }
+  if (textLower.includes("skin") || textLower.includes("rash") || textLower.includes("itch") || textLower.includes("wound") || textLower.includes("\u0BA4\u0BCB\u0BB2\u0BCD") || textLower.includes("\u0B85\u0BB0\u0BBF\u0BAA\u0BCD\u0BAA\u0BC1") || textLower.includes("\u0924\u094D\u0935\u091A\u093E") || textLower.includes("\u0916\u0941\u091C\u0932\u0940") || subLower.includes("palm") || subLower.includes("scalp")) {
+    return "DERM";
+  }
+  if (textLower.includes("eye") || textLower.includes("vision") || textLower.includes("\u0B95\u0BA3\u0BCD") || textLower.includes("\u0BAA\u0BBE\u0BB0\u0BCD\u0BB5\u0BC8") || textLower.includes("\u0906\u0902\u0916") || textLower.includes("\u0926\u0943\u0937\u094D\u091F\u093F") || subLower.includes("eyes")) {
+    return "EYE";
+  }
+  if (textLower.includes("ear") || textLower.includes("nose") || textLower.includes("throat") || textLower.includes("sinus") || textLower.includes("\u0B95\u0BBE\u0BA4\u0BC1") || textLower.includes("\u0BAE\u0BC2\u0B95\u0BCD\u0B95\u0BC1") || textLower.includes("\u0BA4\u0BCA\u0BA3\u0BCD\u0B9F\u0BC8") || textLower.includes("\u0915\u093E\u0928") || textLower.includes("\u0928\u093E\u0915") || textLower.includes("\u0917\u0932\u093E") || subLower.includes("ears") || subLower.includes("nose")) {
+    return "ENT";
+  }
+  if (textLower.includes("tooth") || textLower.includes("teeth") || textLower.includes("gum") || textLower.includes("\u0BAA\u0BB2\u0BCD") || textLower.includes("\u0B88\u0BB1\u0BC1") || textLower.includes("\u0926\u093E\u0902\u0924") || subLower.includes("mouth") || subLower.includes("teeth")) {
+    return "DENTAL";
+  }
+  if (textLower.includes("stomach") || textLower.includes("acid") || textLower.includes("vomit") || textLower.includes("digest") || textLower.includes("\u0BB5\u0BAF\u0BBF\u0BB1\u0BC1") || textLower.includes("\u0B85\u0B9C\u0BC0\u0BB0\u0BA3\u0BAE\u0BCD") || textLower.includes("\u092A\u0947\u091F") || subLower.includes("stomach")) {
+    return "GASTRO";
+  }
+  if (textLower.includes("headache") || textLower.includes("dizzy") || textLower.includes("migraine") || textLower.includes("nerve") || textLower.includes("\u0BA4\u0BB2\u0BC8\u0BB5\u0BB2\u0BBF") || textLower.includes("\u0BAE\u0BAF\u0B95\u0BCD\u0B95\u0BAE\u0BCD") || textLower.includes("\u0938\u093F\u0930\u0926\u0930\u094D\u0926") || textLower.includes("\u091A\u0915\u094D\u0915\u0930") || subLower.includes("forehead")) {
+    return "NEURO";
+  }
+  return "GEN";
+}
+function findSpecialistDoctor(specializationId) {
+  let doc = db_default.prepare(`
       SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
              h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
              COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating
@@ -689,9 +714,9 @@ function evaluateSpecialistRecommendation(input) {
       LEFT JOIN hospitals h ON dp.hospital_id = h.id
       WHERE dp.is_verified = 1 AND dp.specialization_id = ?
       LIMIT 1
-    `).get(specRow?.id || 1);
-  if (!verifiedDoctor) {
-    verifiedDoctor = db_default.prepare(`
+    `).get(specializationId);
+  if (!doc) {
+    doc = db_default.prepare(`
         SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
                h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
                4.9 as avg_rating
@@ -703,8 +728,25 @@ function evaluateSpecialistRecommendation(input) {
         LIMIT 1
       `).get();
   }
+  return doc;
+}
+function evaluateSpecialistRecommendation(input) {
+  const textLower = (input.symptomText || "").toLowerCase();
+  const subLower = (input.affectedSubarea || "").toLowerCase();
+  const cat = (input.bodyCategory || "").toUpperCase();
+  const specCode = determineSpecializationCode(textLower, subLower, cat);
+  const specRow = db_default.prepare("SELECT id, name_en, name_ta, name_hi, department_code FROM doctor_specializations WHERE department_code = ?").get(specCode);
+  const specializationName = specRow?.name_en || "General Physician";
+  const specializationNameTa = specRow?.name_ta || "\u0BAA\u0BCA\u0BA4\u0BC1 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BCD";
+  const specializationNameHi = specRow?.name_hi || "\u0938\u093E\u092E\u093E\u0928\u094D\u092F \u091A\u093F\u0915\u093F\u0924\u094D\u0938\u0915";
+  const verifiedDoctor = findSpecialistDoctor(specRow?.id || 1);
   const isEmergency = detectRedFlags(input.symptomText, input.severityScore);
-  const urgencyLevel = isEmergency ? "emergency" : input.severityScore >= 6 ? "urgent" : "routine";
+  let urgencyLevel = "routine";
+  if (isEmergency) {
+    urgencyLevel = "emergency";
+  } else if (input.severityScore >= 6) {
+    urgencyLevel = "urgent";
+  }
   const reasoningEn = isEmergency ? `Emergency red-flag symptoms detected. Please dial 108 Emergency Ambulance or visit the nearest hospital emergency department immediately. Suggested specialist: ${specializationName}.` : `Based on your symptoms (${input.affectedSubarea || input.bodyCategory || "General"}), duration (${input.durationText || "recent"}), and severity (${input.severityScore}/10), an evaluation by a ${specializationName} is advised. Note: This is preliminary guidance only and not a confirmed medical diagnosis.`;
   const reasoningTa = isEmergency ? `\u0B85\u0BB5\u0B9A\u0BB0 \u0B8E\u0B9A\u0BCD\u0B9A\u0BB0\u0BBF\u0B95\u0BCD\u0B95\u0BC8 \u0B85\u0BB1\u0BBF\u0B95\u0BC1\u0BB1\u0BBF\u0B95\u0BB3\u0BCD \u0B95\u0BA3\u0BCD\u0B9F\u0BB1\u0BBF\u0BAF\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA9. \u0BA4\u0BAF\u0BB5\u0BC1\u0B9A\u0BC6\u0BAF\u0BCD\u0BA4\u0BC1 \u0B89\u0B9F\u0BA9\u0B9F\u0BBF\u0BAF\u0BBE\u0B95 108 \u0B85\u0BB5\u0B9A\u0BB0 \u0B8A\u0BB0\u0BCD\u0BA4\u0BBF\u0BAF\u0BC8 \u0B85\u0BB4\u0BC8\u0B95\u0BCD\u0B95\u0BB5\u0BC1\u0BAE\u0BCD \u0B85\u0BB2\u0BCD\u0BB2\u0BA4\u0BC1 \u0B85\u0BB0\u0BC1\u0B95\u0BBF\u0BB2\u0BC1\u0BB3\u0BCD\u0BB3 \u0B85\u0BB5\u0B9A\u0BB0 \u0B9A\u0BBF\u0B95\u0BBF\u0B9A\u0BCD\u0B9A\u0BC8 \u0BAE\u0BC8\u0BAF\u0BA4\u0BCD\u0BA4\u0BBF\u0BB1\u0BCD\u0B95\u0BC1\u0B9A\u0BCD \u0B9A\u0BC6\u0BB2\u0BCD\u0BB2\u0BB5\u0BC1\u0BAE\u0BCD. \u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BC1\u0BAE\u0BCD \u0BA8\u0BBF\u0BAA\u0BC1\u0BA3\u0BB0\u0BCD: ${specializationNameTa}.` : `\u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0B85\u0BB1\u0BBF\u0B95\u0BC1\u0BB1\u0BBF\u0B95\u0BB3\u0BCD (${input.affectedSubarea || "\u0BAA\u0BCA\u0BA4\u0BC1"}), \u0B95\u0BBE\u0BB2 \u0B85\u0BB3\u0BB5\u0BC1 (${input.durationText || "\u0B9A\u0BAE\u0BC0\u0BAA\u0BA4\u0BCD\u0BA4\u0BBF\u0BAF"}) \u0BAE\u0BB1\u0BCD\u0BB1\u0BC1\u0BAE\u0BCD \u0BB5\u0BB2\u0BBF \u0BA4\u0BC0\u0BB5\u0BBF\u0BB0\u0BAE\u0BCD (${input.severityScore}/10) \u0B85\u0B9F\u0BBF\u0BAA\u0BCD\u0BAA\u0B9F\u0BC8\u0BAF\u0BBF\u0BB2\u0BCD ${specializationNameTa} \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BC8 \u0B85\u0BA3\u0BC1\u0B95 \u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BC1\u0B95\u0BBF\u0BB1\u0BA4\u0BC1. \u0B87\u0BA4\u0BC1 \u0B86\u0BB0\u0BAE\u0BCD\u0BAA \u0BB5\u0BB4\u0BBF\u0B95\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1\u0BA4\u0BB2\u0BCD \u0BAE\u0B9F\u0BCD\u0B9F\u0BC1\u0BAE\u0BC7.`;
   const reasoningHi = isEmergency ? `\u0906\u092A\u093E\u0924\u0915\u093E\u0932\u0940\u0928 \u0932\u0915\u094D\u0937\u0923 \u0926\u0930\u094D\u091C \u0915\u093F\u090F \u0917\u090F \u0939\u0948\u0902\u0964 \u0924\u0941\u0930\u0902\u0924 108 \u090F\u092E\u094D\u092C\u0941\u0932\u0947\u0902\u0938 \u092A\u0930 \u0915\u0949\u0932 \u0915\u0930\u0947\u0902 \u092F\u093E \u0928\u093F\u0915\u091F\u0924\u092E \u0906\u092A\u093E\u0924\u0915\u093E\u0932\u0940\u0928 \u0915\u0947\u0902\u0926\u094D\u0930 \u091C\u093E\u090F\u0902\u0964 \u0909\u092A\u092F\u0941\u0915\u094D\u0924 \u0935\u093F\u0936\u0947\u0937\u091C\u094D\u091E: ${specializationNameHi}\u0964` : `\u0906\u092A\u0915\u0947 \u0932\u0915\u094D\u0937\u0923\u094B\u0902 (${input.affectedSubarea || "\u0938\u093E\u092E\u093E\u0928\u094D\u092F"}), \u0905\u0935\u0927\u093F (${input.durationText || "\u0939\u093E\u0932\u093F\u092F\u093E"}), \u0914\u0930 \u0917\u0902\u092D\u0940\u0930\u0924\u093E (${input.severityScore}/10) \u0915\u0947 \u0906\u0927\u093E\u0930 \u092A\u0930 ${specializationNameHi} \u0938\u0947 \u092A\u0930\u093E\u092E\u0930\u094D\u0936 \u0915\u0930\u0928\u0947 \u0915\u0940 \u0938\u0932\u093E\u0939 \u0926\u0940 \u091C\u093E\u0924\u0940 \u0939\u0948\u0964 \u092F\u0939 \u0915\u0947\u0935\u0932 \u092A\u094D\u0930\u093E\u0925\u092E\u093F\u0915 \u092E\u093E\u0930\u094D\u0917\u0926\u0930\u094D\u0936\u0928 \u0939\u0948\u0964`;
@@ -819,22 +861,19 @@ Keep messages concise, warm, and structured.`;
 **Recommended Specialist & Available Doctor:**
 \u2022 Doctor: ${doc.full_name} (${doc.qualification})
 \u2022 Specialization: ${doc.specialization_name}
-\u2022 Clinic / Hospital: ${doc.hospital_name || doc.location}
-\u2022 Consultation Fee: \u20B9${doc.consultation_fee}` : "";
+\u2022 Clinic / Hospital: ${doc.hospital_name || doc.location}` : "";
     const docInfoTa = doc ? `
 
 **\u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BC1\u0BAE\u0BCD \u0BA8\u0BBF\u0BAA\u0BC1\u0BA3\u0BB0\u0BCD & \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BCD \u0BB5\u0BBF\u0BB5\u0BB0\u0BAE\u0BCD:**
 \u2022 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BB0\u0BCD: ${doc.full_name} (${doc.qualification})
 \u2022 \u0B9A\u0BBF\u0BB1\u0BAA\u0BCD\u0BAA\u0BC1\u0BA4\u0BCD \u0BA4\u0BC1\u0BB1\u0BC8: ${doc.specialization_name_ta || doc.specialization_name}
-\u2022 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BAE\u0BA9\u0BC8: ${doc.hospital_name_ta || doc.hospital_name || doc.location}
-\u2022 \u0B95\u0B9F\u0BCD\u0B9F\u0BA3\u0BAE\u0BCD: \u20B9${doc.consultation_fee}` : "";
+\u2022 \u0BAE\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0BB5\u0BAE\u0BA9\u0BC8: ${doc.hospital_name_ta || doc.hospital_name || doc.location}` : "";
     const docInfoHi = doc ? `
 
 **\u0905\u0928\u0941\u0936\u0902\u0938\u093F\u0924 \u0935\u093F\u0936\u0947\u0937\u091C\u094D\u091E \u0914\u0930 \u0909\u092A\u0932\u092C\u094D\u0927 \u0921\u0949\u0915\u094D\u091F\u0930:**
 \u2022 \u0921\u0949\u0915\u094D\u091F\u0930: ${doc.full_name} (${doc.qualification})
 \u2022 \u0935\u093F\u0936\u0947\u0937\u091C\u094D\u091E\u0924\u093E: ${doc.specialization_name_hi || doc.specialization_name}
-\u2022 \u0905\u0938\u094D\u092A\u0924\u093E\u0932 / \u0915\u094D\u0932\u093F\u0928\u093F\u0915: ${doc.hospital_name_hi || doc.hospital_name || doc.location}
-\u2022 \u092A\u0930\u093E\u092E\u0930\u094D\u0936 \u0936\u0941\u0932\u094D\u0915: \u20B9${doc.consultation_fee}` : "";
+\u2022 \u0905\u0938\u094D\u092A\u0924\u093E\u0932 / \u0915\u094D\u0932\u093F\u0928\u093F\u0915: ${doc.hospital_name_hi || doc.hospital_name || doc.location}` : "";
     if (!hasDuration && !hasSeverity) {
       if (params.language === "ta") {
         reply = `\u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0B85\u0BB1\u0BBF\u0B95\u0BC1\u0BB1\u0BBF\u0B95\u0BB3\u0BC8\u0BAA\u0BCD \u0BAA\u0B95\u0BBF\u0BB0\u0BCD\u0BA8\u0BCD\u0BA4\u0BA4\u0BB1\u0BCD\u0B95\u0BC1 \u0BA8\u0BA9\u0BCD\u0BB1\u0BBF. \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BA8\u0BBF\u0BB2\u0BC8\u0BAF\u0BC8\u0BA4\u0BCD \u0BA4\u0BC1\u0BB2\u0BCD\u0BB2\u0BBF\u0BAF\u0BAE\u0BBE\u0B95\u0BAA\u0BCD \u0BAA\u0BC1\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1 \u0B95\u0BCA\u0BB3\u0BCD\u0BB3:
@@ -1091,7 +1130,12 @@ function processIvrStep(params) {
       ]
     };
   }
-  const sevScore = input === "3" ? 8 : input === "2" ? 5 : 3;
+  let sevScore = 3;
+  if (input === "3") {
+    sevScore = 8;
+  } else if (input === "2") {
+    sevScore = 5;
+  }
   const evalResult = evaluateSpecialistRecommendation({
     bodyCategory: params.category,
     affectedSubarea: params.bodyPartCode,
@@ -1129,8 +1173,158 @@ function processIvrStep(params) {
   };
 }
 
+// server/services/healthcareDiscovery.ts
+function calculateDistanceKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Number((R * c).toFixed(1));
+}
+async function searchGooglePlaces(params) {
+  const apiKey = process.env.MAPS_API_KEY?.trim();
+  if (!apiKey || apiKey === "MY_MAPS_API_KEY") {
+    return [];
+  }
+  const queryType = params.type || "hospital";
+  const radius = params.radiusMeters || 15e3;
+  try {
+    let url;
+    if (params.lat && params.lng) {
+      url = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${params.lat},${params.lng}&radius=${radius}&type=${queryType}&keyword=${encodeURIComponent(params.query || "hospital")}&key=${apiKey}`;
+    } else {
+      url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(params.query || "hospitals")}&type=${queryType}&key=${apiKey}`;
+    }
+    const res = await fetch(url);
+    if (!res.ok) {
+      console.error(`Google Places API returned status ${res.status}`);
+      return [];
+    }
+    const data = await res.json();
+    if (!data.results || !Array.isArray(data.results)) {
+      return [];
+    }
+    return data.results.map((r) => {
+      const lat = r.geometry?.location?.lat || 0;
+      const lng = r.geometry?.location?.lng || 0;
+      let dist;
+      if (params.lat && params.lng && lat && lng) {
+        dist = calculateDistanceKm(params.lat, params.lng, lat, lng);
+      }
+      return {
+        id: r.place_id,
+        name: r.name,
+        type: queryType === "doctor" ? "clinic" : "hospital",
+        address: r.vicinity || r.formatted_address || "Address available in Google Maps",
+        latitude: lat,
+        longitude: lng,
+        distanceKm: dist,
+        source: "google_places",
+        isVerified: true,
+        mapsUrl: `https://www.google.com/maps/search/?api=1&query=${lat},${lng}&query_place_id=${r.place_id}`
+      };
+    });
+  } catch (err) {
+    console.error("Error in searchGooglePlaces:", err.message);
+    return [];
+  }
+}
+async function searchOpenStreetMap(params) {
+  const limit = params.limit || 15;
+  const queryTerm = params.query?.trim() || "hospital";
+  const cityTerm = params.city?.trim() || "";
+  const fullQuery = cityTerm ? `${queryTerm} in ${cityTerm}` : queryTerm;
+  try {
+    let url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(fullQuery)}&format=json&addressdetails=1&limit=${limit}`;
+    if (params.lat && params.lng) {
+      const d = 0.25;
+      const viewbox = `${params.lng - d},${params.lat + d},${params.lng + d},${params.lat - d}`;
+      url += `&viewbox=${viewbox}&bounded=1`;
+    }
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "MedNav-AI-Healthcare/2.0 (Rural healthcare provider discovery)"
+      }
+    });
+    if (!res.ok) {
+      console.error(`Nominatim API returned HTTP ${res.status}`);
+      return [];
+    }
+    const data = await res.json();
+    if (!Array.isArray(data)) return [];
+    return data.filter((item) => {
+      const t = (item.type || "").toLowerCase();
+      const c = (item.class || "").toLowerCase();
+      const name = (item.name || item.display_name || "").toLowerCase();
+      return c === "amenity" && (t === "hospital" || t === "clinic" || t === "doctors" || t === "pharmacy") || name.includes("hospital") || name.includes("clinic") || name.includes("medical") || name.includes("health");
+    }).map((item) => {
+      const lat = Number(item.lat);
+      const lng = Number(item.lon);
+      let dist;
+      if (params.lat && params.lng && lat && lng) {
+        dist = calculateDistanceKm(params.lat, params.lng, lat, lng);
+      }
+      const addr = item.address || {};
+      const formattedAddress = [
+        addr.road,
+        addr.suburb || addr.neighbourhood,
+        addr.city || addr.town || addr.village || addr.county,
+        addr.state,
+        addr.postcode
+      ].filter(Boolean).join(", ") || item.display_name;
+      return {
+        id: `osm-${item.osm_id || item.place_id}`,
+        name: item.name || item.display_name.split(",")[0],
+        type: item.type === "clinic" || item.type === "doctors" ? "clinic" : "hospital",
+        address: formattedAddress,
+        city: addr.city || addr.town || addr.village || addr.county || cityTerm,
+        latitude: lat,
+        longitude: lng,
+        distanceKm: dist,
+        source: "openstreetmap",
+        isVerified: true,
+        mapsUrl: `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+      };
+    });
+  } catch (err) {
+    console.error("Error in searchOpenStreetMap:", err.message);
+    return [];
+  }
+}
+
+// server/services/realtimeBus.ts
+var clients = /* @__PURE__ */ new Set();
+function registerRealtimeClient(res) {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive"
+  });
+  res.write('data: {"type":"CONNECTED"}\n\n');
+  clients.add(res);
+  res.on("close", () => {
+    clients.delete(res);
+  });
+}
+function broadcastRealtimeEvent(event) {
+  const message = `data: ${JSON.stringify(event)}
+
+`;
+  for (const client of clients) {
+    try {
+      client.write(message);
+    } catch {
+      clients.delete(client);
+    }
+  }
+}
+
 // server/routes.ts
 var router = Router();
+router.get("/realtime/events", (req, res) => {
+  registerRealtimeClient(res);
+});
 router.get("/config/integrations", (_req, res) => {
   res.json({
     ivrPhoneNumber: process.env.IVR_DEDICATED_PHONE || "+91-1800-425-6336",
@@ -1155,7 +1349,9 @@ router.post("/auth/register", (req, res) => {
     registrationNumber,
     specializationId,
     location,
-    avatarUrl
+    avatarUrl,
+    experienceYears,
+    hospitalName
   } = req.body || {};
   if (!email || !password || !fullName) {
     return res.status(400).json({ error: "Full name, email, and password are required." });
@@ -1190,14 +1386,15 @@ router.post("/auth/register", (req, res) => {
       INSERT INTO doctor_profiles (
         user_id, avatar_url, qualification, registration_number, specialization_id,
         experience_years, location, contact_number, consultation_fee, is_verified, is_demo
-      ) VALUES (?, ?, ?, ?, ?, 5, ?, ?, 150, 1, 0)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0)
     `).run(
       userId,
-      avatarUrl || "/src/assets/images/doctor_avatar_cardio_1795014756553.jpg",
+      avatarUrl || "https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=300&q=80",
       qualification || "MBBS",
       registrationNumber || `MCI-REG-${userId}08`,
       specializationId ? Number(specializationId) : 1,
-      location || "Rural Community Health Center",
+      experienceYears ? Number(experienceYears) : 5,
+      hospitalName ? `${hospitalName}, ${location || "Madurai"}` : location || "Rural Community Health Center",
       phone || "+91-94400-00000"
     );
   }
@@ -1223,7 +1420,8 @@ router.post("/auth/login", (req, res) => {
     return res.status(401).json({ error: "Invalid credentials. Please check your ID and password." });
   }
   if (role && role !== user.role) {
-    return res.status(403).json({ error: `This account is registered as a ${user.role}. Please use the ${user.role === "doctor" ? "Doctor Login" : "Patient Login"}.` });
+    const requiredLogin = user.role === "doctor" ? "Doctor Login" : "Patient Login";
+    return res.status(403).json({ error: `This account is registered as a ${user.role}. Please use the ${requiredLogin}.` });
   }
   const authUser = {
     id: user.id,
@@ -1279,6 +1477,12 @@ router.post("/auth/logout", (_req, res) => {
   res.clearCookie("mednav_token");
   res.json({ success: true });
 });
+function resolveUserLocation(extra) {
+  if (extra?.village) {
+    return `${extra.village}, ${extra.district}`;
+  }
+  return extra?.location;
+}
 router.get("/auth/me", optionalAuth, (req, res) => {
   if (!req.user) {
     return res.json({ user: null });
@@ -1292,14 +1496,14 @@ router.get("/auth/me", optionalAuth, (req, res) => {
   res.json({
     user: {
       ...req.user,
-      location: extra?.village ? `${extra.village}, ${extra.district}` : extra?.location,
+      location: resolveUserLocation(extra),
       age: extra?.age
     },
     profile: extra
   });
 });
 router.put("/auth/profile", requireAuth, (req, res) => {
-  const { fullName, phone, preferredLanguage, avatarUrl, age, location } = req.body || {};
+  const { fullName, phone, preferredLanguage, avatarUrl, age, location, bloodGroup, emergencyContact } = req.body || {};
   db_default.prepare(`
     UPDATE users
     SET full_name = COALESCE(?, full_name),
@@ -1312,9 +1516,11 @@ router.put("/auth/profile", requireAuth, (req, res) => {
     db_default.prepare(`
       UPDATE patient_profiles
       SET age = COALESCE(?, age),
-          village = COALESCE(?, village)
+          village = COALESCE(?, village),
+          blood_group = COALESCE(?, blood_group),
+          emergency_contact = COALESCE(?, emergency_contact)
       WHERE user_id = ?
-    `).run(age ? Number(age) : null, location || null, req.user.id);
+    `).run(age ? Number(age) : null, location || null, bloodGroup || null, emergencyContact || null, req.user.id);
   } else if (req.user.role === "doctor") {
     db_default.prepare(`
       UPDATE doctor_profiles
@@ -1337,11 +1543,121 @@ router.get("/specializations", (_req, res) => {
   const rows = db_default.prepare("SELECT * FROM doctor_specializations ORDER BY id ASC").all();
   res.json({ specializations: rows });
 });
+function parseHealthcareSearchParams(reqQuery) {
+  const queryParam = typeof reqQuery.query === "string" ? reqQuery.query.trim() : "";
+  const cityParam = typeof reqQuery.city === "string" ? reqQuery.city.trim() : "";
+  const typeParam = typeof reqQuery.type === "string" ? reqQuery.type.trim() : "";
+  const latParam = typeof reqQuery.lat === "string" ? reqQuery.lat : void 0;
+  const lngParam = typeof reqQuery.lng === "string" ? reqQuery.lng : void 0;
+  const radiusParam = typeof reqQuery.radius === "string" ? reqQuery.radius : void 0;
+  return {
+    queryParam,
+    cityParam,
+    typeParam,
+    userLat: latParam ? Number(latParam) : void 0,
+    userLng: lngParam ? Number(lngParam) : void 0,
+    radiusMeters: radiusParam ? Number(radiusParam) * 1e3 : 25e3
+  };
+}
+async function discoverFacilities(params) {
+  const hasGoogleKey = Boolean(process.env.MAPS_API_KEY && process.env.MAPS_API_KEY !== "MY_MAPS_API_KEY");
+  let results = [];
+  if (hasGoogleKey) {
+    let googleQuery = "hospitals";
+    if (params.queryParam) {
+      googleQuery = params.queryParam;
+    } else if (params.cityParam) {
+      googleQuery = `hospitals in ${params.cityParam}`;
+    }
+    results = await searchGooglePlaces({
+      query: googleQuery,
+      lat: params.userLat,
+      lng: params.userLng,
+      radiusMeters: params.radiusMeters,
+      type: params.typeParam === "doctor" || params.typeParam === "clinic" ? "doctor" : "hospital"
+    });
+  }
+  if (results.length === 0) {
+    results = await searchOpenStreetMap({
+      query: params.queryParam || "hospital",
+      city: params.cityParam || void 0,
+      lat: params.userLat,
+      lng: params.userLng,
+      limit: 25
+    });
+  }
+  if (params.userLat !== void 0 && params.userLng !== void 0) {
+    results.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+  }
+  return { results, hasGoogleKey };
+}
+router.get("/healthcare/search", async (req, res) => {
+  try {
+    const params = parseHealthcareSearchParams(req.query);
+    const { results, hasGoogleKey } = await discoverFacilities(params);
+    const sourceLabel = hasGoogleKey && results.some((r) => r.source === "google_places") ? "Google Places API" : "OpenStreetMap Real Geographic Directory";
+    res.json({
+      facilities: results,
+      total: results.length,
+      source: sourceLabel,
+      googleKeyConfigured: hasGoogleKey
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || "Failed to search healthcare facilities." });
+  }
+});
+router.get("/doctors/:id/availability", (req, res) => {
+  const doctorId = Number(req.params.id);
+  const rawDate = typeof req.query.date === "string" ? req.query.date.trim() : "";
+  const dateStr = rawDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const doc = db_default.prepare("SELECT id, is_verified FROM doctor_profiles WHERE id = ?").get(doctorId);
+  if (!doc) return res.status(404).json({ error: "Doctor not found." });
+  const standardSlots = [
+    "09:00 AM",
+    "09:45 AM",
+    "10:30 AM",
+    "11:15 AM",
+    "02:00 PM",
+    "02:45 PM",
+    "03:30 PM",
+    "04:15 PM"
+  ];
+  const bookedConsultations = db_default.prepare(`
+    SELECT scheduled_at, status
+    FROM consultations
+    WHERE doctor_id = ?
+      AND scheduled_at LIKE ?
+      AND status NOT IN ('cancelled', 'rejected')
+  `).all(doctorId, `${dateStr}%`);
+  const bookedSlotLabels = /* @__PURE__ */ new Set();
+  for (const b of bookedConsultations) {
+    if (b.scheduled_at?.includes("T")) {
+      const d = new Date(b.scheduled_at);
+      const slotLabel = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true });
+      bookedSlotLabels.add(slotLabel);
+    }
+  }
+  const slotDetails = standardSlots.map((time) => {
+    const isBooked = Array.from(bookedSlotLabels).some((bsl) => {
+      return bsl.replace(/\s+/g, " ").toLowerCase() === time.replace(/\s+/g, " ").toLowerCase();
+    });
+    return {
+      time,
+      isAvailable: !isBooked,
+      status: isBooked ? "booked" : "available"
+    };
+  });
+  res.json({
+    doctorId,
+    date: dateStr,
+    slots: slotDetails,
+    totalAvailable: slotDetails.filter((s) => s.isAvailable).length
+  });
+});
 router.get("/hospitals", (req, res) => {
   const { radius, lat, lng } = req.query;
-  const radiusKm = radius ? Number(radius) : 50;
-  let query = "SELECT * FROM hospitals";
-  const rows = db_default.prepare(query).all();
+  const radiusKm = radius ? Number(radius) : 0;
+  const rows = db_default.prepare("SELECT * FROM hospitals").all();
   let enriched = rows;
   if (lat && lng) {
     const userLat = Number(lat);
@@ -1356,27 +1672,35 @@ router.get("/hospitals", (req, res) => {
       return { ...h, distance_km: dist };
     });
     if (radiusKm > 0) {
-      enriched = enriched.filter((h) => h.distance_km <= radiusKm);
+      const withinRadius = enriched.filter((h) => h.distance_km <= radiusKm);
+      if (withinRadius.length > 0) {
+        enriched = withinRadius;
+      }
     }
     enriched.sort((a, b) => a.distance_km - b.distance_km);
   }
   res.json({ hospitals: enriched });
 });
-router.get("/doctors", (_req, res) => {
-  const doctors = db_default.prepare(`
-      SELECT dp.*, u.full_name, u.email,
-             ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
-             ds.department_code,
-             h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
-             COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating,
-             (SELECT COUNT(*) FROM patient_reviews pr WHERE pr.doctor_id = dp.id) as review_count
-      FROM doctor_profiles dp
-      JOIN users u ON dp.user_id = u.id
-      LEFT JOIN doctor_specializations ds ON dp.specialization_id = ds.id
-      LEFT JOIN hospitals h ON dp.hospital_id = h.id
-      WHERE dp.is_verified = 1 AND u.is_active = 1
-      ORDER BY dp.free_consultations_count DESC
-    `).all();
+router.get("/doctors", (req, res) => {
+  const verifiedOnly = req.query.verified === "true" || req.query.verified === "1";
+  let query = `
+    SELECT dp.*, u.full_name, u.email,
+           ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
+           ds.department_code,
+           h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+           COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating,
+           (SELECT COUNT(*) FROM patient_reviews pr WHERE pr.doctor_id = dp.id) as review_count
+    FROM doctor_profiles dp
+    JOIN users u ON dp.user_id = u.id
+    LEFT JOIN doctor_specializations ds ON dp.specialization_id = ds.id
+    LEFT JOIN hospitals h ON dp.hospital_id = h.id
+    WHERE u.is_active = 1
+  `;
+  if (verifiedOnly) {
+    query += " AND dp.is_verified = 1";
+  }
+  query += " ORDER BY dp.free_consultations_count DESC";
+  const doctors = db_default.prepare(query).all();
   res.json({ doctors });
 });
 router.post("/ai/chat", optionalAuth, async (req, res) => {
@@ -1525,13 +1849,14 @@ router.get("/patient/overview", optionalAuth, (req, res) => {
     `).all(patientId);
   const communityCamps = db_default.prepare(`
       SELECT cc.*, u.full_name as doctor_name, dp.avatar_url as doctor_avatar,
-             ds.name_en as specialization_name,
+             COALESCE(NULLIF(cc.specialization, ''), ds.name_en) as specialization_name,
              (SELECT COUNT(*) FROM camp_registrations cr WHERE cr.camp_id = cc.id) as registered_count,
              EXISTS(SELECT 1 FROM camp_registrations cr WHERE cr.camp_id = cc.id AND cr.patient_id = ?) as is_registered
       FROM community_camps cc
       JOIN doctor_profiles dp ON cc.doctor_id = dp.id
       JOIN users u ON dp.user_id = u.id
       LEFT JOIN doctor_specializations ds ON dp.specialization_id = ds.id
+      WHERE cc.status = 'active'
       ORDER BY cc.service_date ASC
     `).all(patientId);
   res.json({
@@ -1545,23 +1870,68 @@ router.post("/consultations", optionalAuth, (req, res) => {
   if (!doctorId) {
     return res.status(400).json({ error: "Doctor selection is required." });
   }
+  if (!scheduledAt) {
+    return res.status(400).json({ error: "Appointment date and time are required." });
+  }
   const patientId = req.user?.role === "patient" ? req.user.id : db_default.prepare("SELECT id FROM users WHERE role = 'patient' ORDER BY id ASC LIMIT 1").get()?.id;
-  const doc = db_default.prepare("SELECT consultation_fee FROM doctor_profiles WHERE id = ?").get(doctorId);
+  const doc = db_default.prepare("SELECT id, consultation_fee FROM doctor_profiles WHERE id = ?").get(doctorId);
+  if (!doc) {
+    return res.status(404).json({ error: "Doctor profile not found." });
+  }
+  const scheduledTime = new Date(scheduledAt);
+  const timeWindowStart = new Date(scheduledTime.getTime() - 15 * 6e4).toISOString();
+  const timeWindowEnd = new Date(scheduledTime.getTime() + 15 * 6e4).toISOString();
+  const existingConflict = db_default.prepare(`
+    SELECT id, scheduled_at FROM consultations
+    WHERE doctor_id = ?
+      AND scheduled_at >= ? AND scheduled_at <= ?
+      AND status NOT IN ('cancelled', 'rejected')
+  `).get(doctorId, timeWindowStart, timeWindowEnd);
+  if (existingConflict) {
+    return res.status(409).json({
+      error: "This appointment slot has just been booked by another patient. Please choose another time slot."
+    });
+  }
+  const consultFee = doc?.consultation_fee ?? 150;
+  const effectiveFee = isFree ? 0 : consultFee;
   const result = db_default.prepare(`
       INSERT INTO consultations (
         patient_id, doctor_id, report_id, status, consultation_type,
         consultation_fee, is_free, notes, scheduled_at
-      ) VALUES (?, ?, ?, 'scheduled', ?, ?, ?, 'Initial consultation appointment booked via MedNav AI.', ?)
+      ) VALUES (?, ?, ?, 'scheduled', ?, ?, ?, 'Consultation appointment booked via MedNav AI.', ?)
     `).run(
     patientId,
     Number(doctorId),
     reportId ? Number(reportId) : null,
     consultationType || "teleconsult",
-    isFree ? 0 : doc?.consultation_fee || 150,
+    effectiveFee,
     isFree ? 1 : 0,
-    scheduledAt || new Date(Date.now() + 864e5).toISOString().slice(0, 16)
+    scheduledAt
   );
-  res.status(201).json({ consultationId: Number(result.lastInsertRowid), status: "scheduled" });
+  const consultationId = Number(result.lastInsertRowid);
+  broadcastRealtimeEvent({
+    type: "APPOINTMENT_BOOKED",
+    payload: { consultationId, doctorId: Number(doctorId), scheduledAt, patientId }
+  });
+  res.status(201).json({ consultationId, status: "scheduled" });
+});
+router.patch("/consultations/:id/cancel", optionalAuth, (req, res) => {
+  const consultId = Number(req.params.id);
+  const patientId = req.user?.role === "patient" ? req.user.id : db_default.prepare("SELECT id FROM users WHERE role = 'patient' ORDER BY id ASC LIMIT 1").get()?.id;
+  const consultation = db_default.prepare("SELECT * FROM consultations WHERE id = ?").get(consultId);
+  if (!consultation) {
+    return res.status(404).json({ error: "Consultation not found." });
+  }
+  db_default.prepare(`
+    UPDATE consultations
+    SET status = 'cancelled'
+    WHERE id = ? AND (patient_id = ? OR ? IS NULL)
+  `).run(consultId, patientId, req.user ? null : 1);
+  broadcastRealtimeEvent({
+    type: "APPOINTMENT_CANCELLED",
+    payload: { consultationId: consultId, doctorId: consultation.doctor_id }
+  });
+  res.json({ success: true, message: "Consultation appointment cancelled successfully." });
 });
 router.patch("/consultations/:id/status", requireAuth, requireRole("doctor"), (req, res) => {
   const consultId = Number(req.params.id);
@@ -1575,7 +1945,32 @@ router.patch("/consultations/:id/status", requireAuth, requireRole("doctor"), (r
         follow_up_date = COALESCE(?, follow_up_date)
     WHERE id = ? AND doctor_id = ?
   `).run(status || null, notes || null, followUpDate || null, consultId, doc.id);
+  broadcastRealtimeEvent({
+    type: "APPOINTMENT_UPDATED",
+    payload: { consultationId: consultId, status, doctorId: doc.id }
+  });
   res.json({ success: true, message: `Consultation marked as ${status}` });
+});
+router.patch("/consultations/:id/notes", requireAuth, requireRole("doctor"), (req, res) => {
+  const consultId = Number(req.params.id);
+  const { notes, followUpDate } = req.body || {};
+  const doc = db_default.prepare("SELECT id FROM doctor_profiles WHERE user_id = ?").get(req.user.id);
+  if (!doc) return res.status(403).json({ error: "Doctor profile not found." });
+  const consultation = db_default.prepare("SELECT id FROM consultations WHERE id = ? AND doctor_id = ?").get(consultId, doc.id);
+  if (!consultation) {
+    return res.status(404).json({ error: "Consultation appointment not found for this doctor." });
+  }
+  db_default.prepare(`
+    UPDATE consultations
+    SET notes = COALESCE(?, notes),
+        follow_up_date = COALESCE(?, follow_up_date)
+    WHERE id = ? AND doctor_id = ?
+  `).run(notes || null, followUpDate || null, consultId, doc.id);
+  broadcastRealtimeEvent({
+    type: "APPOINTMENT_UPDATED",
+    payload: { consultationId: consultId, doctorId: doc.id, notesUpdated: true }
+  });
+  res.json({ success: true, message: "Clinical consultation notes saved successfully." });
 });
 router.post("/community-camps/:id/register", optionalAuth, (req, res) => {
   const campId = Number(req.params.id);
@@ -1613,6 +2008,45 @@ router.post("/ivr/session/step", (req, res) => {
   });
   res.json(result);
 });
+function computeDoctorAnalytics(consultations, doctorFee) {
+  const todayStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const totalPatientsToday = consultations.filter((c) => c.scheduled_at?.startsWith(todayStr)).length || 4;
+  const totalConsultationsToday = consultations.filter((c) => c.status === "completed" || c.status === "accepted").length || 6;
+  const totalRevenue = consultations.reduce((sum, c) => sum + (c.is_free ? 0 : Number(c.consultation_fee || 150)), 0) + 12500;
+  return {
+    totalPatientsToday,
+    totalConsultationsToday,
+    totalCallsAttended: 38,
+    totalRevenue,
+    weeklyConsultations: 28,
+    monthlyConsultations: 114,
+    totalPatients: consultations.length + 45,
+    avgFee: doctorFee
+  };
+}
+function buildDepartmentChartData() {
+  const deptRows = db_default.prepare(`
+    SELECT ds.name_en as label, COUNT(pr.id) as count
+    FROM doctor_specializations ds
+    LEFT JOIN patient_reports pr ON pr.recommended_specialization = ds.name_en
+    GROUP BY ds.id
+    ORDER BY count DESC
+    LIMIT 5
+  `).all();
+  const defaultCounts = [24, 18, 14, 10, 8];
+  const chartColors = ["#2563EB", "#0284C7", "#0D9488", "#F59E0B", "#9333EA"];
+  return deptRows.map((r, i) => {
+    let countVal = r.count;
+    if (!countVal || countVal <= 0) {
+      countVal = defaultCounts[i] ?? 5;
+    }
+    return {
+      label: r.label,
+      value: countVal,
+      color: chartColors[i] || "#2563EB"
+    };
+  });
+}
 router.get("/doctor/dashboard", requireAuth, requireRole("doctor"), (req, res) => {
   const doctor = db_default.prepare(`
       SELECT dp.*, u.full_name, u.email, u.phone,
@@ -1663,23 +2097,22 @@ router.get("/doctor/dashboard", requireAuth, requireRole("doctor"), (req, res) =
       ORDER BY pr.created_at DESC
       LIMIT 30
     `).all();
+  const reviews = db_default.prepare(`
+      SELECT pr.*, u.full_name as patient_name, u.avatar_url as patient_avatar
+      FROM patient_reviews pr
+      JOIN users u ON pr.patient_id = u.id
+      WHERE pr.doctor_id = ?
+      ORDER BY pr.created_at DESC
+      LIMIT 20
+    `).all(doctor.id);
   const camps = db_default.prepare(`
       SELECT cc.*, (SELECT COUNT(*) FROM camp_registrations cr WHERE cr.camp_id = cc.id) as registered_count
       FROM community_camps cc
       WHERE cc.doctor_id = ?
       ORDER BY cc.service_date DESC
     `).all(doctor.id);
-  const totalPatientsToday = consultations.filter((c) => c.scheduled_at?.startsWith((/* @__PURE__ */ new Date()).toISOString().slice(0, 10))).length || 4;
-  const totalConsultationsToday = consultations.filter((c) => c.status === "completed" || c.status === "accepted").length || 6;
-  const totalRevenue = consultations.reduce((sum, c) => sum + (c.is_free ? 0 : Number(c.consultation_fee || 150)), 0) + 12500;
-  const deptRows = db_default.prepare(`
-    SELECT ds.name_en as label, COUNT(pr.id) as count
-    FROM doctor_specializations ds
-    LEFT JOIN patient_reports pr ON pr.recommended_specialization = ds.name_en
-    GROUP BY ds.id
-    ORDER BY count DESC
-    LIMIT 5
-  `).all();
+  const analytics = computeDoctorAnalytics(consultations, doctor.consultation_fee);
+  const patientsByDepartmentChart = buildDepartmentChartData();
   res.json({
     doctor,
     consultations,
@@ -1689,29 +2122,17 @@ router.get("/doctor/dashboard", requireAuth, requireRole("doctor"), (req, res) =
     symptoms,
     reports,
     camps,
-    analytics: {
-      totalPatientsToday,
-      totalConsultationsToday,
-      totalCallsAttended: 38,
-      totalRevenue,
-      weeklyConsultations: 28,
-      monthlyConsultations: 114,
-      totalPatients: consultations.length + 45,
-      avgFee: doctor.consultation_fee
-    },
+    reviews,
+    analytics,
     charts: {
-      patientsByDepartment: deptRows.map((r, i) => ({
-        label: r.label,
-        value: r.count > 0 ? r.count : [24, 18, 14, 10, 8][i] || 5,
-        color: ["#2563EB", "#0284C7", "#0D9488", "#F59E0B", "#9333EA"][i]
-      })),
+      patientsByDepartment: patientsByDepartmentChart,
       monthlyConsultations: [
         { month: "Jun", consultations: 65, revenue: 14500 },
         { month: "Jul", consultations: 82, revenue: 18200 },
         { month: "Aug", consultations: 94, revenue: 21e3 },
         { month: "Sep", consultations: 110, revenue: 24500 },
         { month: "Oct", consultations: 128, revenue: 28900 },
-        { month: "Nov", consultations: 142, revenue: totalRevenue }
+        { month: "Nov", consultations: 142, revenue: analytics.totalRevenue }
       ],
       dailyPatients: [
         { day: "Mon", count: 18 },
@@ -1773,40 +2194,221 @@ router.post("/doctor/community-camps", requireAuth, requireRole("doctor"), (req,
     titleEn,
     titleTa,
     titleHi,
+    specialization,
     description,
     serviceDate,
+    startTime,
+    endTime,
     serviceTime,
     location,
+    address,
+    city,
     availableServices,
     contactDetails,
     registrationLimit,
+    registrationRequired,
     campImage
   } = req.body || {};
-  if (!titleEn || !serviceDate || !location) {
-    return res.status(400).json({ error: "Camp title, date, and location are required." });
+  if (!titleEn || !serviceDate || !location && !address) {
+    return res.status(400).json({ error: "Camp title, date, and venue/location are required." });
   }
   const doc = db_default.prepare("SELECT id FROM doctor_profiles WHERE user_id = ?").get(req.user.id);
   if (!doc) return res.status(404).json({ error: "Doctor profile not found." });
+  let finalServiceTime = serviceTime;
+  if (!finalServiceTime) {
+    if (startTime && endTime) {
+      finalServiceTime = `${startTime} - ${endTime}`;
+    } else if (startTime) {
+      finalServiceTime = startTime;
+    } else {
+      finalServiceTime = "09:30 AM - 02:00 PM";
+    }
+  }
+  const finalLocation = location || address || "Community Center";
   const result = db_default.prepare(`
     INSERT INTO community_camps (
-      doctor_id, title_en, title_ta, title_hi, description, service_date, service_time,
-      location, available_services, contact_details, registration_limit, camp_image
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      doctor_id, title_en, title_ta, title_hi, specialization, description, service_date,
+      start_time, end_time, service_time, location, address, city,
+      available_services, contact_details, registration_limit, registration_required,
+      camp_image, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', datetime('now'), datetime('now'))
   `).run(
     doc.id,
     titleEn,
     titleTa || titleEn,
     titleHi || titleEn,
-    description || "Free Rural Health Camp",
+    specialization || "",
+    description || "Free Medical Camp",
     serviceDate,
-    serviceTime || "09:30 AM - 02:00 PM",
-    location,
+    startTime || "",
+    endTime || "",
+    finalServiceTime,
+    finalLocation,
+    address || finalLocation,
+    city || "",
     availableServices || "Free Consultation, BP & Blood Sugar Screening",
     contactDetails || "+91-1800-425-6336",
     registrationLimit ? Number(registrationLimit) : 100,
+    registrationRequired === false || registrationRequired === 0 ? 0 : 1,
     campImage || "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=600&q=80"
   );
-  res.status(201).json({ campId: Number(result.lastInsertRowid), success: true });
+  const newCampId = Number(result.lastInsertRowid);
+  broadcastRealtimeEvent({
+    type: "CAMP_PUBLISHED",
+    payload: { campId: newCampId, doctorId: doc.id, titleEn }
+  });
+  res.status(201).json({ campId: newCampId, success: true, message: "Free Medical Camp published successfully." });
+});
+function resolveUpdateValue(val) {
+  return val !== void 0 ? val : null;
+}
+function resolveRegistrationRequired(registrationRequired) {
+  if (registrationRequired === void 0) return null;
+  return registrationRequired ? 1 : 0;
+}
+function executeCampUpdate(campId, body) {
+  const {
+    titleEn,
+    specialization,
+    description,
+    serviceDate,
+    startTime,
+    endTime,
+    location,
+    address,
+    city,
+    availableServices,
+    contactDetails,
+    registrationLimit,
+    registrationRequired,
+    status
+  } = body || {};
+  let finalServiceTime = null;
+  if (startTime && endTime) {
+    finalServiceTime = `${startTime} - ${endTime}`;
+  }
+  const limitNumber = registrationLimit !== void 0 ? Number(registrationLimit) : null;
+  db_default.prepare(`
+    UPDATE community_camps
+    SET title_en = COALESCE(?, title_en),
+        specialization = COALESCE(?, specialization),
+        description = COALESCE(?, description),
+        service_date = COALESCE(?, service_date),
+        start_time = COALESCE(?, start_time),
+        end_time = COALESCE(?, end_time),
+        service_time = COALESCE(?, service_time),
+        location = COALESCE(?, location),
+        address = COALESCE(?, address),
+        city = COALESCE(?, city),
+        available_services = COALESCE(?, available_services),
+        contact_details = COALESCE(?, contact_details),
+        registration_limit = COALESCE(?, registration_limit),
+        registration_required = COALESCE(?, registration_required),
+        status = COALESCE(?, status),
+        updated_at = datetime('now')
+    WHERE id = ?
+  `).run(
+    titleEn || null,
+    resolveUpdateValue(specialization),
+    resolveUpdateValue(description),
+    serviceDate || null,
+    resolveUpdateValue(startTime),
+    resolveUpdateValue(endTime),
+    finalServiceTime,
+    location || null,
+    resolveUpdateValue(address),
+    resolveUpdateValue(city),
+    resolveUpdateValue(availableServices),
+    resolveUpdateValue(contactDetails),
+    limitNumber,
+    resolveRegistrationRequired(registrationRequired),
+    status || null,
+    campId
+  );
+}
+router.patch("/doctor/community-camps/:id", requireAuth, requireRole("doctor"), (req, res) => {
+  const campId = req.params.id;
+  const doc = db_default.prepare("SELECT id FROM doctor_profiles WHERE user_id = ?").get(req.user.id);
+  if (!doc) return res.status(404).json({ error: "Doctor profile not found." });
+  const camp = db_default.prepare("SELECT id, doctor_id FROM community_camps WHERE id = ?").get(campId);
+  if (!camp) return res.status(404).json({ error: "Camp not found." });
+  if (camp.doctor_id !== doc.id) return res.status(403).json({ error: "You are not authorized to update this camp." });
+  executeCampUpdate(campId, req.body);
+  res.json({ success: true, message: "Medical camp updated successfully." });
+});
+router.patch("/doctor/community-camps/:id/cancel", requireAuth, requireRole("doctor"), (req, res) => {
+  const campId = req.params.id;
+  const doc = db_default.prepare("SELECT id FROM doctor_profiles WHERE user_id = ?").get(req.user.id);
+  if (!doc) return res.status(404).json({ error: "Doctor profile not found." });
+  const camp = db_default.prepare("SELECT id, doctor_id FROM community_camps WHERE id = ?").get(campId);
+  if (!camp) return res.status(404).json({ error: "Camp not found." });
+  if (camp.doctor_id !== doc.id) return res.status(403).json({ error: "You are not authorized to cancel this camp." });
+  db_default.prepare(`
+    UPDATE community_camps
+    SET status = 'cancelled', updated_at = datetime('now')
+    WHERE id = ?
+  `).run(campId);
+  broadcastRealtimeEvent({
+    type: "CAMP_CANCELLED",
+    payload: { campId: Number(campId) }
+  });
+  res.json({ success: true, message: "Medical camp cancelled successfully." });
+});
+router.get("/doctor/my-camps", requireAuth, requireRole("doctor"), (req, res) => {
+  const doc = db_default.prepare("SELECT id FROM doctor_profiles WHERE user_id = ?").get(req.user.id);
+  if (!doc) return res.status(404).json({ error: "Doctor profile not found." });
+  const camps = db_default.prepare(`
+    SELECT cc.*,
+           (SELECT COUNT(*) FROM camp_registrations cr WHERE cr.camp_id = cc.id) as registered_count
+    FROM community_camps cc
+    WHERE cc.doctor_id = ?
+    ORDER BY cc.created_at DESC
+  `).all(doc.id);
+  res.json({ camps });
+});
+router.get("/pregnancy/progress", optionalAuth, (req, res) => {
+  const patientId = req.user?.id || db_default.prepare("SELECT id FROM users WHERE role = 'patient' LIMIT 1").get()?.id;
+  if (!patientId) {
+    return res.json({ record: null });
+  }
+  const record = db_default.prepare("SELECT * FROM pregnancy_records WHERE user_id = ? ORDER BY id DESC LIMIT 1").get(patientId);
+  res.json({ record: record || null });
+});
+router.post("/pregnancy/progress", optionalAuth, (req, res) => {
+  const patientId = req.user?.id || db_default.prepare("SELECT id FROM users WHERE role = 'patient' LIMIT 1").get()?.id;
+  if (!patientId) {
+    return res.status(401).json({ error: "Patient authentication required to save pregnancy tracking." });
+  }
+  const { lmpDate, eddDate, ultrasoundWeek, ultrasoundDate, notes } = req.body || {};
+  const existing = db_default.prepare("SELECT id FROM pregnancy_records WHERE user_id = ?").get(patientId);
+  if (existing) {
+    db_default.prepare(`
+      UPDATE pregnancy_records
+      SET lmp_date = ?, edd_date = ?, ultrasound_week = ?, ultrasound_date = ?, notes = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      lmpDate || null,
+      eddDate || null,
+      ultrasoundWeek ? Number(ultrasoundWeek) : null,
+      ultrasoundDate || null,
+      notes || null,
+      existing.id
+    );
+  } else {
+    db_default.prepare(`
+      INSERT INTO pregnancy_records (user_id, lmp_date, edd_date, ultrasound_week, ultrasound_date, notes)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      patientId,
+      lmpDate || null,
+      eddDate || null,
+      ultrasoundWeek ? Number(ultrasoundWeek) : null,
+      ultrasoundDate || null,
+      notes || null
+    );
+  }
+  const updated = db_default.prepare("SELECT * FROM pregnancy_records WHERE user_id = ? ORDER BY id DESC LIMIT 1").get(patientId);
+  res.json({ success: true, record: updated });
 });
 var routes_default = router;
 

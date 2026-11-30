@@ -1,8 +1,8 @@
 export type Language = 'en' | 'ta' | 'hi';
-export type UserRole = 'patient' | 'doctor';
+export type UserRole = 'patient' | 'doctor' | 'admin';
 
 export interface AuthUser {
-  id: number;
+  id: string | number;
   email: string;
   role: UserRole;
   full_name: string;

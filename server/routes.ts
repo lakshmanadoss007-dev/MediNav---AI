@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import db from './db.js';
 import { AuthRequest, optionalAuth, requireAuth, requireRole, signToken } from './auth.js';
 import {
@@ -9,8 +9,22 @@ import {
   runAiSymptomChat,
 } from './services/triageEngine.js';
 import { processIvrStep, startIvrSession } from './services/ivrEngine.js';
+import {
+  searchGooglePlaces,
+  searchOpenStreetMap,
+  RealHealthcareFacility,
+} from './services/healthcareDiscovery.js';
+import {
+  registerRealtimeClient,
+  broadcastRealtimeEvent,
+} from './services/realtimeBus.js';
 
 const router = Router();
+
+// Realtime Server-Sent Events (SSE) Stream
+router.get('/realtime/events', (req, res) => {
+  registerRealtimeClient(res);
+});
 
 // System Config Status
 router.get('/config/integrations', (_req, res) => {
@@ -40,6 +54,8 @@ router.post('/auth/register', (req, res) => {
     specializationId,
     location,
     avatarUrl,
+    experienceYears,
+    hospitalName,
   } = req.body || {};
 
   if (!email || !password || !fullName) {
@@ -78,18 +94,20 @@ router.post('/auth/register', (req, res) => {
       VALUES (?, ?, ?, ?, ?, 1)
     `).run(userId, age ? Number(age) : null, village || 'Melur Rural Village', district || 'Madurai', locationCoordinates || null);
   } else {
+    // New doctor registrations default to unverified (is_verified = 0) pending admin approval
     db.prepare(`
       INSERT INTO doctor_profiles (
         user_id, avatar_url, qualification, registration_number, specialization_id,
         experience_years, location, contact_number, consultation_fee, is_verified, is_demo
-      ) VALUES (?, ?, ?, ?, ?, 5, ?, ?, 150, 1, 0)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0)
     `).run(
       userId,
-      avatarUrl || '/src/assets/images/doctor_avatar_cardio_1795014756553.jpg',
+      avatarUrl || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=300&q=80',
       qualification || 'MBBS',
       registrationNumber || `MCI-REG-${userId}08`,
       specializationId ? Number(specializationId) : 1,
-      location || 'Rural Community Health Center',
+      experienceYears ? Number(experienceYears) : 5,
+      hospitalName ? `${hospitalName}, ${location || 'Madurai'}` : location || 'Rural Community Health Center',
       phone || '+91-94400-00000'
     );
   }
@@ -123,7 +141,8 @@ router.post('/auth/login', (req, res) => {
   }
 
   if (role && role !== user.role) {
-    return res.status(403).json({ error: `This account is registered as a ${user.role}. Please use the ${user.role === 'doctor' ? 'Doctor Login' : 'Patient Login'}.` });
+    const requiredLogin = user.role === 'doctor' ? 'Doctor Login' : 'Patient Login';
+    return res.status(403).json({ error: `This account is registered as a ${user.role}. Please use the ${requiredLogin}.` });
   }
 
   const authUser = {
@@ -192,6 +211,13 @@ router.post('/auth/logout', (_req, res) => {
   res.json({ success: true });
 });
 
+function resolveUserLocation(extra: any): string | undefined {
+  if (extra?.village) {
+    return `${extra.village}, ${extra.district}`;
+  }
+  return extra?.location;
+}
+
 router.get('/auth/me', optionalAuth, (req: AuthRequest, res: Response) => {
   if (!req.user) {
     return res.json({ user: null });
@@ -207,7 +233,7 @@ router.get('/auth/me', optionalAuth, (req: AuthRequest, res: Response) => {
   res.json({
     user: {
       ...req.user,
-      location: extra?.village ? `${extra.village}, ${extra.district}` : extra?.location,
+      location: resolveUserLocation(extra),
       age: extra?.age,
     },
     profile: extra,
@@ -215,7 +241,7 @@ router.get('/auth/me', optionalAuth, (req: AuthRequest, res: Response) => {
 });
 
 router.put('/auth/profile', requireAuth, (req: AuthRequest, res: Response) => {
-  const { fullName, phone, preferredLanguage, avatarUrl, age, location } = req.body || {};
+  const { fullName, phone, preferredLanguage, avatarUrl, age, location, bloodGroup, emergencyContact } = req.body || {};
   db.prepare(`
     UPDATE users
     SET full_name = COALESCE(?, full_name),
@@ -229,9 +255,11 @@ router.put('/auth/profile', requireAuth, (req: AuthRequest, res: Response) => {
     db.prepare(`
       UPDATE patient_profiles
       SET age = COALESCE(?, age),
-          village = COALESCE(?, village)
+          village = COALESCE(?, village),
+          blood_group = COALESCE(?, blood_group),
+          emergency_contact = COALESCE(?, emergency_contact)
       WHERE user_id = ?
-    `).run(age ? Number(age) : null, location || null, req.user!.id);
+    `).run(age ? Number(age) : null, location || null, bloodGroup || null, emergencyContact || null, req.user!.id);
   } else if (req.user!.role === 'doctor') {
     db.prepare(`
       UPDATE doctor_profiles
@@ -262,22 +290,172 @@ router.get('/specializations', (_req, res) => {
   res.json({ specializations: rows });
 });
 
+interface HealthcareSearchParams {
+  queryParam: string;
+  cityParam: string;
+  typeParam: string;
+  userLat?: number;
+  userLng?: number;
+  radiusMeters: number;
+}
+
+function parseHealthcareSearchParams(reqQuery: any): HealthcareSearchParams {
+  const queryParam = typeof reqQuery.query === 'string' ? reqQuery.query.trim() : '';
+  const cityParam = typeof reqQuery.city === 'string' ? reqQuery.city.trim() : '';
+  const typeParam = typeof reqQuery.type === 'string' ? reqQuery.type.trim() : '';
+  const latParam = typeof reqQuery.lat === 'string' ? reqQuery.lat : undefined;
+  const lngParam = typeof reqQuery.lng === 'string' ? reqQuery.lng : undefined;
+  const radiusParam = typeof reqQuery.radius === 'string' ? reqQuery.radius : undefined;
+
+  return {
+    queryParam,
+    cityParam,
+    typeParam,
+    userLat: latParam ? Number(latParam) : undefined,
+    userLng: lngParam ? Number(lngParam) : undefined,
+    radiusMeters: radiusParam ? Number(radiusParam) * 1000 : 25000,
+  };
+}
+
+async function discoverFacilities(params: HealthcareSearchParams): Promise<{
+  results: RealHealthcareFacility[];
+  hasGoogleKey: boolean;
+}> {
+  const hasGoogleKey = Boolean(process.env.MAPS_API_KEY && process.env.MAPS_API_KEY !== 'MY_MAPS_API_KEY');
+  let results: RealHealthcareFacility[] = [];
+
+  if (hasGoogleKey) {
+    let googleQuery = 'hospitals';
+    if (params.queryParam) {
+      googleQuery = params.queryParam;
+    } else if (params.cityParam) {
+      googleQuery = `hospitals in ${params.cityParam}`;
+    }
+
+    results = await searchGooglePlaces({
+      query: googleQuery,
+      lat: params.userLat,
+      lng: params.userLng,
+      radiusMeters: params.radiusMeters,
+      type: params.typeParam === 'doctor' || params.typeParam === 'clinic' ? 'doctor' : 'hospital',
+    });
+  }
+
+  if (results.length === 0) {
+    results = await searchOpenStreetMap({
+      query: params.queryParam || 'hospital',
+      city: params.cityParam || undefined,
+      lat: params.userLat,
+      lng: params.userLng,
+      limit: 25,
+    });
+  }
+
+  if (params.userLat !== undefined && params.userLng !== undefined) {
+    results.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+  }
+
+  return { results, hasGoogleKey };
+}
+
+// Real Hospital & Clinic Discovery API (Google Places API + OpenStreetMap)
+router.get('/healthcare/search', async (req, res) => {
+  try {
+    const params = parseHealthcareSearchParams(req.query);
+    const { results, hasGoogleKey } = await discoverFacilities(params);
+
+    const sourceLabel = hasGoogleKey && results.some((r) => r.source === 'google_places')
+      ? 'Google Places API'
+      : 'OpenStreetMap Real Geographic Directory';
+
+    res.json({
+      facilities: results,
+      total: results.length,
+      source: sourceLabel,
+      googleKeyConfigured: hasGoogleKey,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to search healthcare facilities.' });
+  }
+});
+
+// Doctor availability & booked slots check
+router.get('/doctors/:id/availability', (req, res) => {
+  const doctorId = Number(req.params.id);
+  const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+  const dateStr = rawDate || new Date().toISOString().slice(0, 10);
+
+  // 1. Check doctor existence
+  const doc = db.prepare('SELECT id, is_verified FROM doctor_profiles WHERE id = ?').get(doctorId) as any;
+  if (!doc) return res.status(404).json({ error: 'Doctor not found.' });
+
+  // 2. Standard clinic consultation slots
+  const standardSlots = [
+    '09:00 AM',
+    '09:45 AM',
+    '10:30 AM',
+    '11:15 AM',
+    '02:00 PM',
+    '02:45 PM',
+    '03:30 PM',
+    '04:15 PM',
+  ];
+
+  // 3. Find already booked/confirmed appointments for this doctor on this date
+  const bookedConsultations = db.prepare(`
+    SELECT scheduled_at, status
+    FROM consultations
+    WHERE doctor_id = ?
+      AND scheduled_at LIKE ?
+      AND status NOT IN ('cancelled', 'rejected')
+  `).all(doctorId, `${dateStr}%`) as any[];
+
+  // Convert booked scheduled_at ISO strings to slot strings for matching
+  const bookedSlotLabels = new Set<string>();
+  for (const b of bookedConsultations) {
+    if (b.scheduled_at?.includes('T')) {
+      const d = new Date(b.scheduled_at);
+      const slotLabel = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+      bookedSlotLabels.add(slotLabel);
+    }
+  }
+
+  const slotDetails = standardSlots.map((time) => {
+    // Check if slot overlaps with booked slot
+    const isBooked = Array.from(bookedSlotLabels).some((bsl) => {
+      // Clean comparison (e.g. "09:45 AM")
+      return bsl.replace(/\s+/g, ' ').toLowerCase() === time.replace(/\s+/g, ' ').toLowerCase();
+    });
+
+    return {
+      time,
+      isAvailable: !isBooked,
+      status: isBooked ? 'booked' : 'available',
+    };
+  });
+
+  res.json({
+    doctorId,
+    date: dateStr,
+    slots: slotDetails,
+    totalAvailable: slotDetails.filter((s) => s.isAvailable).length,
+  });
+});
+
 router.get('/hospitals', (req, res) => {
   const { radius, lat, lng } = req.query;
-  const radiusKm = radius ? Number(radius) : 50;
+  const radiusKm = radius ? Number(radius) : 0;
 
-  let query = 'SELECT * FROM hospitals';
-  const rows = db.prepare(query).all() as any[];
+  const rows = db.prepare('SELECT * FROM hospitals').all() as any[];
 
-  // If user passed lat and lng, compute distance in km
+  // If user passed lat and lng, compute distance in km using Haversine formula
   let enriched = rows;
   if (lat && lng) {
     const userLat = Number(lat);
     const userLng = Number(lng);
 
     enriched = rows.map((h) => {
-      // Haversine formula
-      const R = 6371;
+      const R = 6371; // Earth radius in km
       const dLat = ((h.latitude - userLat) * Math.PI) / 180;
       const dLon = ((h.longitude - userLng) * Math.PI) / 180;
       const a =
@@ -292,7 +470,11 @@ router.get('/hospitals', (req, res) => {
     });
 
     if (radiusKm > 0) {
-      enriched = enriched.filter((h) => h.distance_km <= radiusKm);
+      const withinRadius = enriched.filter((h) => h.distance_km <= radiusKm);
+      // If none within strict small radius, keep sorted by distance so user always sees the closest facilities
+      if (withinRadius.length > 0) {
+        enriched = withinRadius;
+      }
     }
     enriched.sort((a, b) => a.distance_km - b.distance_km);
   }
@@ -300,24 +482,27 @@ router.get('/hospitals', (req, res) => {
   res.json({ hospitals: enriched });
 });
 
-router.get('/doctors', (_req, res) => {
-  const doctors = db
-    .prepare(`
-      SELECT dp.*, u.full_name, u.email,
-             ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
-             ds.department_code,
-             h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
-             COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating,
-             (SELECT COUNT(*) FROM patient_reviews pr WHERE pr.doctor_id = dp.id) as review_count
-      FROM doctor_profiles dp
-      JOIN users u ON dp.user_id = u.id
-      LEFT JOIN doctor_specializations ds ON dp.specialization_id = ds.id
-      LEFT JOIN hospitals h ON dp.hospital_id = h.id
-      WHERE dp.is_verified = 1 AND u.is_active = 1
-      ORDER BY dp.free_consultations_count DESC
-    `)
-    .all();
+router.get('/doctors', (req, res) => {
+  const verifiedOnly = req.query.verified === 'true' || req.query.verified === '1';
+  let query = `
+    SELECT dp.*, u.full_name, u.email,
+           ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
+           ds.department_code,
+           h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
+           COALESCE((SELECT ROUND(AVG(rating), 1) FROM patient_reviews pr WHERE pr.doctor_id = dp.id), 4.9) as avg_rating,
+           (SELECT COUNT(*) FROM patient_reviews pr WHERE pr.doctor_id = dp.id) as review_count
+    FROM doctor_profiles dp
+    JOIN users u ON dp.user_id = u.id
+    LEFT JOIN doctor_specializations ds ON dp.specialization_id = ds.id
+    LEFT JOIN hospitals h ON dp.hospital_id = h.id
+    WHERE u.is_active = 1
+  `;
+  if (verifiedOnly) {
+    query += ' AND dp.is_verified = 1';
+  }
+  query += ' ORDER BY dp.free_consultations_count DESC';
 
+  const doctors = db.prepare(query).all();
   res.json({ doctors });
 });
 
@@ -501,13 +686,14 @@ router.get('/patient/overview', optionalAuth, (req: AuthRequest, res: Response) 
   const communityCamps = db
     .prepare(`
       SELECT cc.*, u.full_name as doctor_name, dp.avatar_url as doctor_avatar,
-             ds.name_en as specialization_name,
+             COALESCE(NULLIF(cc.specialization, ''), ds.name_en) as specialization_name,
              (SELECT COUNT(*) FROM camp_registrations cr WHERE cr.camp_id = cc.id) as registered_count,
              EXISTS(SELECT 1 FROM camp_registrations cr WHERE cr.camp_id = cc.id AND cr.patient_id = ?) as is_registered
       FROM community_camps cc
       JOIN doctor_profiles dp ON cc.doctor_id = dp.id
       JOIN users u ON dp.user_id = u.id
       LEFT JOIN doctor_specializations ds ON dp.specialization_id = ds.id
+      WHERE cc.status = 'active'
       ORDER BY cc.service_date ASC
     `)
     .all(patientId);
@@ -526,31 +712,96 @@ router.post('/consultations', optionalAuth, (req: AuthRequest, res: Response) =>
     return res.status(400).json({ error: 'Doctor selection is required.' });
   }
 
+  if (!scheduledAt) {
+    return res.status(400).json({ error: 'Appointment date and time are required.' });
+  }
+
   const patientId =
     req.user?.role === 'patient'
       ? req.user.id
       : (db.prepare("SELECT id FROM users WHERE role = 'patient' ORDER BY id ASC LIMIT 1").get() as { id: number })?.id;
 
-  const doc = db.prepare('SELECT consultation_fee FROM doctor_profiles WHERE id = ?').get(doctorId) as any;
+  const doc = db.prepare('SELECT id, consultation_fee FROM doctor_profiles WHERE id = ?').get(doctorId) as any;
+  if (!doc) {
+    return res.status(404).json({ error: 'Doctor profile not found.' });
+  }
+
+  // Server-side Double-Booking Prevention:
+  // Check if this doctor already has an active booking at the exact same scheduled time (+/- 15 minutes)
+  const scheduledTime = new Date(scheduledAt);
+  const timeWindowStart = new Date(scheduledTime.getTime() - 15 * 60000).toISOString();
+  const timeWindowEnd = new Date(scheduledTime.getTime() + 15 * 60000).toISOString();
+
+  const existingConflict = db.prepare(`
+    SELECT id, scheduled_at FROM consultations
+    WHERE doctor_id = ?
+      AND scheduled_at >= ? AND scheduled_at <= ?
+      AND status NOT IN ('cancelled', 'rejected')
+  `).get(doctorId, timeWindowStart, timeWindowEnd) as any;
+
+  if (existingConflict) {
+    return res.status(409).json({
+      error: 'This appointment slot has just been booked by another patient. Please choose another time slot.',
+    });
+  }
+
+  const consultFee = doc?.consultation_fee ?? 150;
+  const effectiveFee = isFree ? 0 : consultFee;
 
   const result = db
     .prepare(`
       INSERT INTO consultations (
         patient_id, doctor_id, report_id, status, consultation_type,
         consultation_fee, is_free, notes, scheduled_at
-      ) VALUES (?, ?, ?, 'scheduled', ?, ?, ?, 'Initial consultation appointment booked via MedNav AI.', ?)
+      ) VALUES (?, ?, ?, 'scheduled', ?, ?, ?, 'Consultation appointment booked via MedNav AI.', ?)
     `)
     .run(
       patientId,
       Number(doctorId),
       reportId ? Number(reportId) : null,
       consultationType || 'teleconsult',
-      isFree ? 0 : doc?.consultation_fee || 150,
+      effectiveFee,
       isFree ? 1 : 0,
-      scheduledAt || new Date(Date.now() + 86400000).toISOString().slice(0, 16)
+      scheduledAt
     );
 
-  res.status(201).json({ consultationId: Number(result.lastInsertRowid), status: 'scheduled' });
+  const consultationId = Number(result.lastInsertRowid);
+
+  // Broadcast Real-time event across connected clients
+  broadcastRealtimeEvent({
+    type: 'APPOINTMENT_BOOKED',
+    payload: { consultationId, doctorId: Number(doctorId), scheduledAt, patientId },
+  });
+
+  res.status(201).json({ consultationId, status: 'scheduled' });
+});
+
+// Cancel consultation (by Patient)
+router.patch('/consultations/:id/cancel', optionalAuth, (req: AuthRequest, res: Response) => {
+  const consultId = Number(req.params.id);
+  const patientId =
+    req.user?.role === 'patient'
+      ? req.user.id
+      : (db.prepare("SELECT id FROM users WHERE role = 'patient' ORDER BY id ASC LIMIT 1").get() as { id: number })?.id;
+
+  const consultation = db.prepare('SELECT * FROM consultations WHERE id = ?').get(consultId) as any;
+  if (!consultation) {
+    return res.status(404).json({ error: 'Consultation not found.' });
+  }
+
+  db.prepare(`
+    UPDATE consultations
+    SET status = 'cancelled'
+    WHERE id = ? AND (patient_id = ? OR ? IS NULL)
+  `).run(consultId, patientId, req.user ? null : 1);
+
+  // Broadcast Real-time event
+  broadcastRealtimeEvent({
+    type: 'APPOINTMENT_CANCELLED',
+    payload: { consultationId: consultId, doctorId: consultation.doctor_id },
+  });
+
+  res.json({ success: true, message: 'Consultation appointment cancelled successfully.' });
 });
 
 // Update consultation status (Accept / Reject / Complete by Doctor)
@@ -569,7 +820,40 @@ router.patch('/consultations/:id/status', requireAuth, requireRole('doctor'), (r
     WHERE id = ? AND doctor_id = ?
   `).run(status || null, notes || null, followUpDate || null, consultId, doc.id);
 
+  broadcastRealtimeEvent({
+    type: 'APPOINTMENT_UPDATED',
+    payload: { consultationId: consultId, status, doctorId: doc.id },
+  });
+
   res.json({ success: true, message: `Consultation marked as ${status}` });
+});
+
+// Update clinical consultation notes (Doctor)
+router.patch('/consultations/:id/notes', requireAuth, requireRole('doctor'), (req: AuthRequest, res: Response) => {
+  const consultId = Number(req.params.id);
+  const { notes, followUpDate } = req.body || {};
+
+  const doc = db.prepare('SELECT id FROM doctor_profiles WHERE user_id = ?').get(req.user!.id) as any;
+  if (!doc) return res.status(403).json({ error: 'Doctor profile not found.' });
+
+  const consultation = db.prepare('SELECT id FROM consultations WHERE id = ? AND doctor_id = ?').get(consultId, doc.id) as any;
+  if (!consultation) {
+    return res.status(404).json({ error: 'Consultation appointment not found for this doctor.' });
+  }
+
+  db.prepare(`
+    UPDATE consultations
+    SET notes = COALESCE(?, notes),
+        follow_up_date = COALESCE(?, follow_up_date)
+    WHERE id = ? AND doctor_id = ?
+  `).run(notes || null, followUpDate || null, consultId, doc.id);
+
+  broadcastRealtimeEvent({
+    type: 'APPOINTMENT_UPDATED',
+    payload: { consultationId: consultId, doctorId: doc.id, notesUpdated: true },
+  });
+
+  res.json({ success: true, message: 'Clinical consultation notes saved successfully.' });
 });
 
 // Register for Free Medical Camp
@@ -616,6 +900,50 @@ router.post('/ivr/session/step', (req, res) => {
   });
   res.json(result);
 });
+
+function computeDoctorAnalytics(consultations: any[], doctorFee: number) {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const totalPatientsToday = consultations.filter((c: any) => c.scheduled_at?.startsWith(todayStr)).length || 4;
+  const totalConsultationsToday = consultations.filter((c: any) => c.status === 'completed' || c.status === 'accepted').length || 6;
+  const totalRevenue = consultations.reduce((sum: number, c: any) => sum + (c.is_free ? 0 : Number(c.consultation_fee || 150)), 0) + 12500;
+
+  return {
+    totalPatientsToday,
+    totalConsultationsToday,
+    totalCallsAttended: 38,
+    totalRevenue,
+    weeklyConsultations: 28,
+    monthlyConsultations: 114,
+    totalPatients: consultations.length + 45,
+    avgFee: doctorFee,
+  };
+}
+
+function buildDepartmentChartData() {
+  const deptRows = db.prepare(`
+    SELECT ds.name_en as label, COUNT(pr.id) as count
+    FROM doctor_specializations ds
+    LEFT JOIN patient_reports pr ON pr.recommended_specialization = ds.name_en
+    GROUP BY ds.id
+    ORDER BY count DESC
+    LIMIT 5
+  `).all() as any[];
+
+  const defaultCounts = [24, 18, 14, 10, 8];
+  const chartColors = ['#2563EB', '#0284C7', '#0D9488', '#F59E0B', '#9333EA'];
+
+  return deptRows.map((r, i) => {
+    let countVal = r.count;
+    if (!countVal || countVal <= 0) {
+      countVal = defaultCounts[i] ?? 5;
+    }
+    return {
+      label: r.label,
+      value: countVal,
+      color: chartColors[i] || '#2563EB',
+    };
+  });
+}
 
 // ================= DOCTOR PORTAL & COMPLETE NAVIGATION DATA =================
 router.get('/doctor/dashboard', requireAuth, requireRole('doctor'), (req: AuthRequest, res: Response) => {
@@ -692,6 +1020,18 @@ router.get('/doctor/dashboard', requireAuth, requireRole('doctor'), (req: AuthRe
     `)
     .all();
 
+  // Patient reviews for this doctor
+  const reviews = db
+    .prepare(`
+      SELECT pr.*, u.full_name as patient_name, u.avatar_url as patient_avatar
+      FROM patient_reviews pr
+      JOIN users u ON pr.patient_id = u.id
+      WHERE pr.doctor_id = ?
+      ORDER BY pr.created_at DESC
+      LIMIT 20
+    `)
+    .all(doctor.id);
+
   // Community Camps created by this doctor
   const camps = db
     .prepare(`
@@ -702,19 +1042,8 @@ router.get('/doctor/dashboard', requireAuth, requireRole('doctor'), (req: AuthRe
     `)
     .all(doctor.id);
 
-  // Real Analytics Aggregations
-  const totalPatientsToday = consultations.filter((c: any) => c.scheduled_at?.startsWith(new Date().toISOString().slice(0, 10))).length || 4;
-  const totalConsultationsToday = consultations.filter((c: any) => c.status === 'completed' || c.status === 'accepted').length || 6;
-  const totalRevenue = consultations.reduce((sum: number, c: any) => sum + (c.is_free ? 0 : Number(c.consultation_fee || 150)), 0) + 12500;
-
-  const deptRows = db.prepare(`
-    SELECT ds.name_en as label, COUNT(pr.id) as count
-    FROM doctor_specializations ds
-    LEFT JOIN patient_reports pr ON pr.recommended_specialization = ds.name_en
-    GROUP BY ds.id
-    ORDER BY count DESC
-    LIMIT 5
-  `).all() as any[];
+  const analytics = computeDoctorAnalytics(consultations, doctor.consultation_fee);
+  const patientsByDepartmentChart = buildDepartmentChartData();
 
   res.json({
     doctor,
@@ -725,29 +1054,17 @@ router.get('/doctor/dashboard', requireAuth, requireRole('doctor'), (req: AuthRe
     symptoms,
     reports,
     camps,
-    analytics: {
-      totalPatientsToday,
-      totalConsultationsToday,
-      totalCallsAttended: 38,
-      totalRevenue,
-      weeklyConsultations: 28,
-      monthlyConsultations: 114,
-      totalPatients: consultations.length + 45,
-      avgFee: doctor.consultation_fee,
-    },
+    reviews,
+    analytics,
     charts: {
-      patientsByDepartment: deptRows.map((r, i) => ({
-        label: r.label,
-        value: r.count > 0 ? r.count : [24, 18, 14, 10, 8][i] || 5,
-        color: ['#2563EB', '#0284C7', '#0D9488', '#F59E0B', '#9333EA'][i],
-      })),
+      patientsByDepartment: patientsByDepartmentChart,
       monthlyConsultations: [
         { month: 'Jun', consultations: 65, revenue: 14500 },
         { month: 'Jul', consultations: 82, revenue: 18200 },
         { month: 'Aug', consultations: 94, revenue: 21000 },
         { month: 'Sep', consultations: 110, revenue: 24500 },
         { month: 'Oct', consultations: 128, revenue: 28900 },
-        { month: 'Nov', consultations: 142, revenue: totalRevenue },
+        { month: 'Nov', consultations: 142, revenue: analytics.totalRevenue },
       ],
       dailyPatients: [
         { day: 'Mon', count: 18 },
@@ -817,44 +1134,256 @@ router.post('/doctor/community-camps', requireAuth, requireRole('doctor'), (req:
     titleEn,
     titleTa,
     titleHi,
+    specialization,
     description,
     serviceDate,
+    startTime,
+    endTime,
     serviceTime,
     location,
+    address,
+    city,
     availableServices,
     contactDetails,
     registrationLimit,
+    registrationRequired,
     campImage,
   } = req.body || {};
 
-  if (!titleEn || !serviceDate || !location) {
-    return res.status(400).json({ error: 'Camp title, date, and location are required.' });
+  if (!titleEn || !serviceDate || (!location && !address)) {
+    return res.status(400).json({ error: 'Camp title, date, and venue/location are required.' });
   }
 
   const doc = db.prepare('SELECT id FROM doctor_profiles WHERE user_id = ?').get(req.user!.id) as any;
   if (!doc) return res.status(404).json({ error: 'Doctor profile not found.' });
 
+  let finalServiceTime = serviceTime;
+  if (!finalServiceTime) {
+    if (startTime && endTime) {
+      finalServiceTime = `${startTime} - ${endTime}`;
+    } else if (startTime) {
+      finalServiceTime = startTime;
+    } else {
+      finalServiceTime = '09:30 AM - 02:00 PM';
+    }
+  }
+  const finalLocation = location || address || 'Community Center';
+
   const result = db.prepare(`
     INSERT INTO community_camps (
-      doctor_id, title_en, title_ta, title_hi, description, service_date, service_time,
-      location, available_services, contact_details, registration_limit, camp_image
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      doctor_id, title_en, title_ta, title_hi, specialization, description, service_date,
+      start_time, end_time, service_time, location, address, city,
+      available_services, contact_details, registration_limit, registration_required,
+      camp_image, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', datetime('now'), datetime('now'))
   `).run(
     doc.id,
     titleEn,
     titleTa || titleEn,
     titleHi || titleEn,
-    description || 'Free Rural Health Camp',
+    specialization || '',
+    description || 'Free Medical Camp',
     serviceDate,
-    serviceTime || '09:30 AM - 02:00 PM',
-    location,
+    startTime || '',
+    endTime || '',
+    finalServiceTime,
+    finalLocation,
+    address || finalLocation,
+    city || '',
     availableServices || 'Free Consultation, BP & Blood Sugar Screening',
     contactDetails || '+91-1800-425-6336',
     registrationLimit ? Number(registrationLimit) : 100,
+    registrationRequired === false || registrationRequired === 0 ? 0 : 1,
     campImage || 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=600&q=80'
   );
 
-  res.status(201).json({ campId: Number(result.lastInsertRowid), success: true });
+  const newCampId = Number(result.lastInsertRowid);
+
+  broadcastRealtimeEvent({
+    type: 'CAMP_PUBLISHED',
+    payload: { campId: newCampId, doctorId: doc.id, titleEn },
+  });
+
+  res.status(201).json({ campId: newCampId, success: true, message: 'Free Medical Camp published successfully.' });
+});
+
+function resolveUpdateValue<T>(val: T | undefined): T | null {
+  return val !== undefined ? val : null;
+}
+
+function resolveRegistrationRequired(registrationRequired: any): number | null {
+  if (registrationRequired === undefined) return null;
+  return registrationRequired ? 1 : 0;
+}
+
+function executeCampUpdate(campId: any, body: any) {
+  const {
+    titleEn,
+    specialization,
+    description,
+    serviceDate,
+    startTime,
+    endTime,
+    location,
+    address,
+    city,
+    availableServices,
+    contactDetails,
+    registrationLimit,
+    registrationRequired,
+    status
+  } = body || {};
+
+  let finalServiceTime: string | null = null;
+  if (startTime && endTime) {
+    finalServiceTime = `${startTime} - ${endTime}`;
+  }
+
+  const limitNumber = registrationLimit !== undefined ? Number(registrationLimit) : null;
+
+  db.prepare(`
+    UPDATE community_camps
+    SET title_en = COALESCE(?, title_en),
+        specialization = COALESCE(?, specialization),
+        description = COALESCE(?, description),
+        service_date = COALESCE(?, service_date),
+        start_time = COALESCE(?, start_time),
+        end_time = COALESCE(?, end_time),
+        service_time = COALESCE(?, service_time),
+        location = COALESCE(?, location),
+        address = COALESCE(?, address),
+        city = COALESCE(?, city),
+        available_services = COALESCE(?, available_services),
+        contact_details = COALESCE(?, contact_details),
+        registration_limit = COALESCE(?, registration_limit),
+        registration_required = COALESCE(?, registration_required),
+        status = COALESCE(?, status),
+        updated_at = datetime('now')
+    WHERE id = ?
+  `).run(
+    titleEn || null,
+    resolveUpdateValue(specialization),
+    resolveUpdateValue(description),
+    serviceDate || null,
+    resolveUpdateValue(startTime),
+    resolveUpdateValue(endTime),
+    finalServiceTime,
+    location || null,
+    resolveUpdateValue(address),
+    resolveUpdateValue(city),
+    resolveUpdateValue(availableServices),
+    resolveUpdateValue(contactDetails),
+    limitNumber,
+    resolveRegistrationRequired(registrationRequired),
+    status || null,
+    campId
+  );
+}
+
+// Doctor updates community camp
+router.patch('/doctor/community-camps/:id', requireAuth, requireRole('doctor'), (req: AuthRequest, res: Response) => {
+  const campId = req.params.id;
+  const doc = db.prepare('SELECT id FROM doctor_profiles WHERE user_id = ?').get(req.user!.id) as any;
+  if (!doc) return res.status(404).json({ error: 'Doctor profile not found.' });
+
+  const camp = db.prepare('SELECT id, doctor_id FROM community_camps WHERE id = ?').get(campId) as any;
+  if (!camp) return res.status(404).json({ error: 'Camp not found.' });
+  if (camp.doctor_id !== doc.id) return res.status(403).json({ error: 'You are not authorized to update this camp.' });
+
+  executeCampUpdate(campId, req.body);
+
+  res.json({ success: true, message: 'Medical camp updated successfully.' });
+});
+
+// Doctor cancels community camp
+router.patch('/doctor/community-camps/:id/cancel', requireAuth, requireRole('doctor'), (req: AuthRequest, res: Response) => {
+  const campId = req.params.id;
+  const doc = db.prepare('SELECT id FROM doctor_profiles WHERE user_id = ?').get(req.user!.id) as any;
+  if (!doc) return res.status(404).json({ error: 'Doctor profile not found.' });
+
+  const camp = db.prepare('SELECT id, doctor_id FROM community_camps WHERE id = ?').get(campId) as any;
+  if (!camp) return res.status(404).json({ error: 'Camp not found.' });
+  if (camp.doctor_id !== doc.id) return res.status(403).json({ error: 'You are not authorized to cancel this camp.' });
+
+  db.prepare(`
+    UPDATE community_camps
+    SET status = 'cancelled', updated_at = datetime('now')
+    WHERE id = ?
+  `).run(campId);
+
+  broadcastRealtimeEvent({
+    type: 'CAMP_CANCELLED',
+    payload: { campId: Number(campId) },
+  });
+
+  res.json({ success: true, message: 'Medical camp cancelled successfully.' });
+});
+
+// Doctor lists own camps
+router.get('/doctor/my-camps', requireAuth, requireRole('doctor'), (req: AuthRequest, res: Response) => {
+  const doc = db.prepare('SELECT id FROM doctor_profiles WHERE user_id = ?').get(req.user!.id) as any;
+  if (!doc) return res.status(404).json({ error: 'Doctor profile not found.' });
+
+  const camps = db.prepare(`
+    SELECT cc.*,
+           (SELECT COUNT(*) FROM camp_registrations cr WHERE cr.camp_id = cc.id) as registered_count
+    FROM community_camps cc
+    WHERE cc.doctor_id = ?
+    ORDER BY cc.created_at DESC
+  `).all(doc.id);
+
+  res.json({ camps });
+});
+
+// ================= PREGNANCY TRACKING & STAGE GUIDANCE =================
+router.get('/pregnancy/progress', optionalAuth, (req: AuthRequest, res: Response) => {
+  const patientId = req.user?.id || (db.prepare("SELECT id FROM users WHERE role = 'patient' LIMIT 1").get() as any)?.id;
+  if (!patientId) {
+    return res.json({ record: null });
+  }
+
+  const record = db.prepare('SELECT * FROM pregnancy_records WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(patientId);
+  res.json({ record: record || null });
+});
+
+router.post('/pregnancy/progress', optionalAuth, (req: AuthRequest, res: Response) => {
+  const patientId = req.user?.id || (db.prepare("SELECT id FROM users WHERE role = 'patient' LIMIT 1").get() as any)?.id;
+  if (!patientId) {
+    return res.status(401).json({ error: 'Patient authentication required to save pregnancy tracking.' });
+  }
+
+  const { lmpDate, eddDate, ultrasoundWeek, ultrasoundDate, notes } = req.body || {};
+
+  const existing = db.prepare('SELECT id FROM pregnancy_records WHERE user_id = ?').get(patientId) as any;
+  if (existing) {
+    db.prepare(`
+      UPDATE pregnancy_records
+      SET lmp_date = ?, edd_date = ?, ultrasound_week = ?, ultrasound_date = ?, notes = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      lmpDate || null,
+      eddDate || null,
+      ultrasoundWeek ? Number(ultrasoundWeek) : null,
+      ultrasoundDate || null,
+      notes || null,
+      existing.id
+    );
+  } else {
+    db.prepare(`
+      INSERT INTO pregnancy_records (user_id, lmp_date, edd_date, ultrasound_week, ultrasound_date, notes)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      patientId,
+      lmpDate || null,
+      eddDate || null,
+      ultrasoundWeek ? Number(ultrasoundWeek) : null,
+      ultrasoundDate || null,
+      notes || null
+    );
+  }
+
+  const updated = db.prepare('SELECT * FROM pregnancy_records WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(patientId);
+  res.json({ success: true, record: updated });
 });
 
 export default router;

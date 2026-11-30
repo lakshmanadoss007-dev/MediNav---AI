@@ -4,12 +4,10 @@ import {
   Phone,
   ExternalLink,
   Clock,
-  Stethoscope,
   Search,
   Filter,
   Navigation,
   CheckCircle,
-  AlertCircle,
   Car,
   Compass,
 } from 'lucide-react';
@@ -65,7 +63,7 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
     }
   };
 
-  const handleManualLocationSubmit = (e: React.FormEvent) => {
+  const handleManualLocationSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (manualCity.trim()) {
       onLocationUpdate?.(manualCity.trim());
@@ -73,7 +71,7 @@ export const NearbyHospitalsMap: React.FC<Props> = ({
     }
   };
 
-  const handleTravelSearch = (e: React.FormEvent) => {
+  const handleTravelSearch = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (travelDestination.trim()) {
       setTravelRouteMode(true);

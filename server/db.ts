@@ -1,12 +1,12 @@
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import bcrypt from 'bcryptjs';
 import path from 'path';
 
 const dbPath = path.resolve(process.cwd(), 'mednav.db');
-const db = new Database(dbPath);
+const db = new DatabaseSync(dbPath);
 
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+db.exec('PRAGMA journal_mode = WAL');
+db.exec('PRAGMA foreign_keys = ON');
 
 export function initDatabase() {
   db.exec(`
@@ -15,7 +15,7 @@ export function initDatabase() {
       email TEXT UNIQUE NOT NULL,
       phone TEXT,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('patient', 'doctor')),
+      role TEXT NOT NULL CHECK(role IN ('patient', 'doctor', 'admin')),
       full_name TEXT NOT NULL,
       preferred_language TEXT NOT NULL DEFAULT 'en' CHECK(preferred_language IN ('en', 'ta', 'hi')),
       avatar_url TEXT,
@@ -23,6 +23,18 @@ export function initDatabase() {
       reset_token TEXT,
       reset_expires TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS pregnancy_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      lmp_date TEXT,
+      edd_date TEXT,
+      ultrasound_week INTEGER,
+      ultrasound_date TEXT,
+      notes TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS patient_profiles (
@@ -408,6 +420,18 @@ function seedDatabase() {
     '/src/assets/images/doctor_avatar_neuro_1795014758112.jpg',
     1
   ).lastInsertRowid);
+
+  // Admin Account
+  insertUser.run(
+    'admin@mednav.in',
+    '+91-98400-00108',
+    hash,
+    'admin',
+    'MedNav Administrator',
+    'en',
+    'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=300&q=80',
+    1
+  );
 
   // 4. Patient Profiles
   const insertPatProfile = db.prepare(`

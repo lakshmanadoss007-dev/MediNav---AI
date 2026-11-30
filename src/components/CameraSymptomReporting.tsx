@@ -3,12 +3,8 @@ import {
   Camera,
   Upload,
   CheckCircle2,
-  AlertCircle,
   Stethoscope,
   ChevronRight,
-  ShieldCheck,
-  MapPin,
-  Clock,
   Sparkles,
 } from 'lucide-react';
 import { Language, TriageEvaluation } from '../types';
@@ -102,6 +98,12 @@ export const CameraSymptomReporting: React.FC<Props> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
+  const getLocalizedText = (en: string, ta: string, hi: string) => {
+    if (lang === 'ta') return ta;
+    if (lang === 'hi') return hi;
+    return en;
+  };
+
   const activeCategory = BODY_CATEGORIES.find((c) => c.id === selectedCategory) || BODY_CATEGORIES[0];
 
   const startCamera = async () => {
@@ -147,10 +149,10 @@ export const CameraSymptomReporting: React.FC<Props> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!symptomSummary.trim()) {
-      alert(lang === 'ta' ? 'அறிகுறிகளை விவரிக்கவும்.' : lang === 'hi' ? 'कृपया लक्षण लिखें।' : 'Please describe your symptoms.');
+      alert(getLocalizedText('Please describe your symptoms.', 'அறிகுறிகளை விவரிக்கவும்.', 'कृपया लक्षण लिखें।'));
       return;
     }
 
@@ -207,10 +209,10 @@ export const CameraSymptomReporting: React.FC<Props> = ({
       <div className="ref-card p-6 border-l-4 border-[#0284C7] bg-white">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0284C7]">
           <Camera className="w-4 h-4" />
-          <span>{lang === 'ta' ? 'அறிகுறி அறிக்கை' : lang === 'hi' ? 'लक्षण रिपोर्टिंग' : 'AI Symptom Reporting'}</span>
+          <span>{getLocalizedText('AI Symptom Reporting', 'அறிகுறி அறிக்கை', 'लक्षण रिपोर्टिंग')}</span>
         </div>
         <h2 className="text-2xl font-black text-slate-900 mt-1">
-          {lang === 'ta' ? 'கேமரா & பட அடிப்படையிலான அறிகுறி பதிவு' : lang === 'hi' ? 'कैमरा और लक्षण आधारित रिपोर्टिंग' : 'Camera & Image-Based Symptom Reporting'}
+          {getLocalizedText('Camera & Image-Based Symptom Reporting', 'கேமரா & பட அடிப்படையிலான அறிகுறி பதிவு', 'कैमरा और लक्षण आधारित रिपोर्टिंग')}
         </h2>
         <p className="text-xs text-slate-500 mt-0.5">
           {lang === 'ta'
@@ -225,7 +227,7 @@ export const CameraSymptomReporting: React.FC<Props> = ({
             <CheckCircle2 className="w-8 h-8 shrink-0" />
             <div>
               <h3 className="text-xl font-bold text-slate-900">
-                {lang === 'ta' ? 'அறிகுறி அறிக்கை வெற்றிகரமாக சமர்ப்பிக்கப்பட்டது!' : lang === 'hi' ? 'लक्षण रिपोर्ट सफलतापूर्वक दर्ज की गई!' : 'Symptom Report Submitted Successfully!'}
+                {getLocalizedText('Symptom Report Submitted Successfully!', 'அறிகுறி அறிக்கை வெற்றிகரமாக சமர்ப்பிக்கப்பட்டது!', 'लक्षण रिपोर्ट सफलतापूर्वक दर्ज की गई!')}
               </h3>
               <p className="text-xs text-slate-600">
                 Report Reference ID: <strong className="font-mono text-[#0284C7]">#REP-{String(submittedResult.reportId).padStart(5, '0')}</strong>
@@ -273,8 +275,8 @@ export const CameraSymptomReporting: React.FC<Props> = ({
                     <p className="text-xs text-slate-500">
                       {submittedResult.eval.verifiedDoctor.hospital_name || submittedResult.eval.verifiedDoctor.location}
                     </p>
-                    <p className="text-xs font-bold text-[#0284C7]">
-                      Fee: ₹{submittedResult.eval.verifiedDoctor.consultation_fee}
+                    <p className="text-xs font-bold text-emerald-600">
+                      Verified Specialist
                     </p>
                   </div>
                 </div>
@@ -328,7 +330,9 @@ export const CameraSymptomReporting: React.FC<Props> = ({
             {/* Live Camera Viewfinder */}
             {cameraActive && (
               <div className="relative rounded-2xl overflow-hidden bg-black aspect-video max-w-md mx-auto border-2 border-[#0284C7]">
-                <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
+                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover">
+                  <track kind="captions" />
+                </video>
                 <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-3">
                   <button
                     type="button"
@@ -373,7 +377,7 @@ export const CameraSymptomReporting: React.FC<Props> = ({
           <div className="ref-card p-6 space-y-5">
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                {lang === 'ta' ? 'உடலில் எந்த பகுதியில் பிரச்சனை?' : lang === 'hi' ? 'आप किस हिस्से में समस्या महसूस कर रहे हैं?' : 'Where are you experiencing the problem?'}
+                {getLocalizedText('Where are you experiencing the problem?', 'உடலில் எந்த பகுதியில் பிரச்சனை?', 'आप किस हिस्से में समस्या महसूस कर रहे हैं?')}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Select one of the 4 primary categories, then choose your specific affected area.
@@ -384,6 +388,7 @@ export const CameraSymptomReporting: React.FC<Props> = ({
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {BODY_CATEGORIES.map((cat) => {
                 const active = selectedCategory === cat.id;
+                const catName = getLocalizedText(cat.nameEn, cat.nameTa, cat.nameHi);
                 return (
                   <button
                     key={cat.id}
@@ -401,7 +406,7 @@ export const CameraSymptomReporting: React.FC<Props> = ({
                     <span className="text-2xl">{cat.icon}</span>
                     <div>
                       <div className="font-extrabold text-sm">
-                        {lang === 'ta' ? cat.nameTa : lang === 'hi' ? cat.nameHi : cat.nameEn}
+                        {catName}
                       </div>
                       <div className={`text-[10px] ${active ? 'text-blue-100' : 'text-slate-400'}`}>
                         {cat.subcategories.length} subareas
@@ -420,6 +425,7 @@ export const CameraSymptomReporting: React.FC<Props> = ({
               <div className="flex flex-wrap gap-2">
                 {activeCategory.subcategories.map((sub) => {
                   const isSelected = selectedSubarea === sub.nameEn;
+                  const subLabel = getLocalizedText(sub.nameEn, `${sub.nameTa} (${sub.nameEn})`, `${sub.nameHi} (${sub.nameEn})`);
                   return (
                     <button
                       key={sub.id}
@@ -431,7 +437,7 @@ export const CameraSymptomReporting: React.FC<Props> = ({
                           : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {lang === 'ta' ? `${sub.nameTa} (${sub.nameEn})` : lang === 'hi' ? `${sub.nameHi} (${sub.nameEn})` : sub.nameEn}
+                      {subLabel}
                     </button>
                   );
                 })}
@@ -446,10 +452,11 @@ export const CameraSymptomReporting: React.FC<Props> = ({
             </h3>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label htmlFor="symptom-textarea" className="block text-xs font-bold text-slate-700 mb-1">
                 {lang === 'ta' ? 'அறிகுறிகளை விவரிக்கவும்' : 'Describe your symptoms'} *
               </label>
               <textarea
+                id="symptom-textarea"
                 rows={3}
                 required
                 value={symptomSummary}
@@ -461,10 +468,11 @@ export const CameraSymptomReporting: React.FC<Props> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="duration-select" className="block text-xs font-bold text-slate-700 mb-1">
                   Duration of symptoms
                 </label>
                 <select
+                  id="duration-select"
                   value={durationText}
                   onChange={(e) => setDurationText(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 outline-none"
@@ -490,6 +498,33 @@ export const CameraSymptomReporting: React.FC<Props> = ({
                   className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#0284C7]"
                 />
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="medical-history" className="block text-xs font-bold text-slate-700 mb-1">
+                Prior Medical History (Optional)
+              </label>
+              <input
+                id="medical-history"
+                type="text"
+                value={medicalHistory}
+                onChange={(e) => setMedicalHistory(e.target.value)}
+                placeholder="e.g. Hypertension, previous surgery, allergy..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 outline-none focus:border-[#0284C7]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                id="image-consent-check"
+                type="checkbox"
+                checked={imageConsent}
+                onChange={(e) => setImageConsent(e.target.checked)}
+                className="rounded border-slate-300 text-[#0284C7] focus:ring-[#0284C7]"
+              />
+              <label htmlFor="image-consent-check" className="text-xs text-slate-600 font-medium">
+                I give consent for AI and clinical specialists to securely inspect this visual report.
+              </label>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center justify-between">

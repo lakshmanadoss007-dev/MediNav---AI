@@ -254,7 +254,12 @@ export function processIvrStep(params: {
   }
 
   // Final step: Severity -> Recommendation
-  const sevScore = input === '3' ? 8 : input === '2' ? 5 : 3;
+  let sevScore = 3;
+  if (input === '3') {
+    sevScore = 8;
+  } else if (input === '2') {
+    sevScore = 5;
+  }
   const evalResult = evaluateSpecialistRecommendation({
     bodyCategory: params.category,
     affectedSubarea: params.bodyPartCode,

@@ -3,6 +3,7 @@ import { Bot, Mic, MicOff, Send, Volume2, ShieldAlert, Sparkles, User, Stethosco
 import { DoctorItem, Language } from '../types';
 import { apiFetch } from '../lib/api';
 import { speakText } from '../i18n';
+import { supabase } from '../lib/supabaseClient';
 
 interface ChatMessage {
   id: string;
@@ -86,7 +87,13 @@ export const AiChatbotPanel: React.FC<Props> = ({
 
     try {
       const recognition = new SpeechRecognition();
-      recognition.lang = lang === 'ta' ? 'ta-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
+      let speechLang = 'en-IN';
+      if (lang === 'ta') {
+        speechLang = 'ta-IN';
+      } else if (lang === 'hi') {
+        speechLang = 'hi-IN';
+      }
+      recognition.lang = speechLang;
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
 
@@ -148,6 +155,21 @@ export const AiChatbotPanel: React.FC<Props> = ({
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
+
+      // Persist to Supabase chat_history if user session is active
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user?.id) {
+          await supabase.from('chat_history').insert({
+            user_id: session.user.id,
+            message: textToSend,
+            response: res.reply,
+            language: lang,
+          });
+        }
+      } catch (chatSaveErr) {
+        console.warn('Chat history persistence notice:', chatSaveErr);
+      }
 
       if (voiceOutputEnabled) {
         speakText(res.reply, lang);
@@ -261,7 +283,7 @@ export const AiChatbotPanel: React.FC<Props> = ({
                             {m.verifiedDoctor.specialization_name} • {m.verifiedDoctor.hospital_name || m.verifiedDoctor.location}
                           </div>
                           <div className="text-[#0284C7] font-bold text-[11px]">
-                            Fee: ₹{m.verifiedDoctor.consultation_fee}
+                            Verified Specialist
                           </div>
                         </div>
                       </div>

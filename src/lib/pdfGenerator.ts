@@ -111,7 +111,13 @@ export function generateSymptomReportPDF(data: SymptomReportPDFData) {
 
   printRow('Body Category:', data.bodyCategory || 'General Area');
   printRow('Specific Affected Area:', data.bodyPart || 'Not specified');
-  printRow('Pain Severity (1-10):', `${data.severity}/10 ${data.severity >= 7 ? '(Severe)' : data.severity >= 4 ? '(Moderate)' : '(Mild)'}`);
+  let severityDesc = '(Mild)';
+  if (data.severity >= 7) {
+    severityDesc = '(Severe)';
+  } else if (data.severity >= 4) {
+    severityDesc = '(Moderate)';
+  }
+  printRow('Pain Severity (1-10):', `${data.severity}/10 ${severityDesc}`);
   printRow('Duration:', data.duration || '2-3 days');
   printRow('Reported Symptoms:', data.symptoms);
 
@@ -202,7 +208,7 @@ export function generateConsultationPDF(consultation: any) {
   doc.text(`Facility: ${consultation.hospital_name || 'Rural Health Center'}`, 20, y + 31);
   doc.text(`Status: ${String(consultation.status || 'Scheduled').toUpperCase()}`, 120, y + 17);
   doc.text(`Type: ${consultation.consultation_type === 'in_person' ? 'In-Person PHC' : 'Tele-Consultation'}`, 120, y + 24);
-  doc.text(`Fee: ${consultation.is_free ? 'FREE Community Camp' : `INR ${consultation.consultation_fee || 150}`}`, 120, y + 31);
+  doc.text(`Tier: Verified Clinical Service`, 120, y + 31);
 
   y += 48;
 

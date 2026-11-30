@@ -1,50 +1,136 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FileText,
   Download,
   Search,
   Calendar,
-  Stethoscope,
-  ChevronRight,
-  User,
-  MapPin,
   Clock,
-  ShieldCheck,
+  CheckCircle,
+  XCircle,
+  AlertCircle,
+  Upload,
+  FileCheck,
+  Trash2,
+  ExternalLink,
 } from 'lucide-react';
 import { Language } from '../types';
-import { generateSymptomReportPDF, generateConsultationPDF } from '../lib/pdfGenerator';
+import { generateConsultationPDF } from '../lib/pdfGenerator';
+import { supabase } from '../lib/supabaseClient';
 
 interface Props {
-  reports: any[];
   consultations: any[];
   lang: Language;
+  userId?: string | number;
   patientName?: string;
   patientLocation?: string;
   patientAge?: number | null;
 }
 
 export const MedicalRecordsSection: React.FC<Props> = ({
-  reports,
   consultations,
   lang,
-  patientName = 'Rahul Sharma',
-  patientLocation = 'Melur Rural Village, Madurai',
-  patientAge = 42,
+  userId,
+  patientName = 'Patient',
 }) => {
-  const [activeTab, setActiveTab] = useState<'reports' | 'consultations'>('reports');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedReport, setSelectedReport] = useState<any | null>(null);
+  const [reports, setReports] = useState<any[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [uploadSuccess, setUploadSuccess] = useState('');
 
-  const filteredReports = reports.filter((r) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      r.symptom_summary?.toLowerCase().includes(q) ||
-      r.body_category?.toLowerCase().includes(q) ||
-      r.affected_subarea?.toLowerCase().includes(q) ||
-      r.recommended_specialization?.toLowerCase().includes(q)
-    );
-  });
+  // Fetch uploaded medical reports from Supabase
+  const loadReports = async () => {
+    if (!userId) return;
+    try {
+      const { data, error } = await supabase
+        .from('medical_reports')
+        .select('*')
+        .eq('patient_id', String(userId))
+        .order('uploaded_at', { ascending: false });
+
+      if (!error && data) {
+        setReports(data);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch reports:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadReports();
+  }, [userId]);
+
+  // Handle uploading PDF or Image report to Supabase Storage 'medical-reports'
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !userId) return;
+
+    setUploadError('');
+    setUploadSuccess('');
+    setUploading(true);
+
+    // Validate size (max 10MB)
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError('File exceeds 10MB limit.');
+      setUploading(false);
+      return;
+    }
+
+    try {
+      const fileExt = file.name.split('.').pop();
+      const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
+      const filePath = `${userId}/${fileName}`;
+
+      // 1. Upload to Supabase Storage bucket 'medical-reports'
+      const { error: storageError } = await supabase.storage
+        .from('medical-reports')
+        .upload(filePath, file);
+
+      if (storageError) {
+        throw new Error(storageError.message);
+      }
+
+      // 2. Save metadata in medical_reports table
+      const { error: dbError } = await supabase.from('medical_reports').insert({
+        patient_id: String(userId),
+        report_name: file.name,
+        report_type: file.type.includes('pdf') ? 'PDF Report' : 'Medical Image / Scan',
+        file_path: filePath,
+        file_size: file.size,
+        mime_type: file.type,
+      });
+
+      if (dbError) {
+        throw new Error(dbError.message);
+      }
+
+      setUploadSuccess('Report uploaded securely to Supabase Storage!');
+      await loadReports();
+    } catch (err: any) {
+      setUploadError(err.message || 'Upload failed.');
+    } finally {
+      setUploading(false);
+      // reset input
+      e.target.value = '';
+    }
+  };
+
+  // Secure download via signed URL
+  const handleDownloadReport = async (filePath: string, fileName: string) => {
+    try {
+      const { data, error } = await supabase.storage
+        .from('medical-reports')
+        .createSignedUrl(filePath, 60); // 60 seconds expiring link
+
+      if (error || !data?.signedUrl) {
+        throw new Error(error?.message || 'Failed to generate secure URL.');
+      }
+
+      window.open(data.signedUrl, '_blank');
+    } catch (err: any) {
+      alert(`Secure download error: ${err.message}`);
+    }
+  };
 
   const filteredConsultations = consultations.filter((c) => {
     if (!searchQuery) return true;
@@ -52,244 +138,208 @@ export const MedicalRecordsSection: React.FC<Props> = ({
     return (
       c.doctor_name?.toLowerCase().includes(q) ||
       c.specialization_name?.toLowerCase().includes(q) ||
-      c.hospital_name?.toLowerCase().includes(q)
+      c.hospital_name?.toLowerCase().includes(q) ||
+      c.notes?.toLowerCase().includes(q)
     );
   });
-
-  const handleDownloadReportPDF = (r: any) => {
-    generateSymptomReportPDF({
-      reportId: r.id,
-      patientName,
-      patientAge,
-      patientLocation: r.patient_location || patientLocation,
-      bodyCategory: r.body_category,
-      bodyPart: r.affected_subarea,
-      symptoms: r.symptom_summary,
-      severity: r.severity_score,
-      duration: r.duration_text,
-      recommendedSpecialization: r.recommended_specialization,
-      doctorName: r.doctor_name,
-      hospitalName: r.hospital_name,
-      createdAt: r.created_at,
-      aiFindings: r.ai_visible_findings,
-      emergencyFlagged: r.emergency_flagged,
-    });
-  };
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="ref-card p-6 border-l-4 border-[#0284C7] flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl p-6 border-l-4 border-[#00a896] shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0284C7]">
-            <FileText className="w-4 h-4" />
-            <span>Encrypted Health Records</span>
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#05668d]">
+            <FileText className="w-4 h-4 text-[#00a896]" />
+            <span>Encrypted Health Records & Cloud Storage</span>
           </div>
           <h2 className="text-2xl font-black text-slate-900 mt-1">
-            {lang === 'ta' ? 'மருத்துவ பதிவுகள் & வரலாறு' : lang === 'hi' ? 'मेडिकल रिकॉर्ड्स और इतिहास' : 'Medical Records & Consultation History'}
+            {lang === 'ta'
+              ? 'மருத்துவ பதிவுகள் & ஆய்வக அறிக்கைகள்'
+              : lang === 'hi'
+                ? 'मेडिकल रिकॉर्ड्स और लैब रिपोर्ट'
+                : 'Medical Records & Diagnostic Reports'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            View past triage reports, download PDF summaries, and track physician notes.
+            Signed consultations, lab tests, prescriptions, and private Supabase documents.
           </p>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search records..."
-            className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-slate-900 text-xs outline-none focus:border-[#0284C7]"
-          />
-        </div>
-      </div>
+        {/* Upload Button */}
+        <div className="flex items-center gap-3">
+          <label className="px-4 py-2 rounded-xl bg-[#00a896] hover:bg-[#028090] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            <span>{uploading ? 'Encrypting & Uploading...' : 'Upload Report'}</span>
+            <input
+              type="file"
+              accept=".pdf,image/png,image/jpeg,image/webp"
+              onChange={handleFileUpload}
+              disabled={uploading}
+              className="hidden"
+            />
+          </label>
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('reports')}
-          className={`py-2 px-4 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-            activeTab === 'reports' ? 'bg-[#0284C7] text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Symptom Reports ({filteredReports.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('consultations')}
-          className={`py-2 px-4 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-            activeTab === 'consultations' ? 'bg-[#0284C7] text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Consultation Records ({filteredConsultations.length})
-        </button>
-      </div>
-
-      {/* Reports Grid */}
-      {activeTab === 'reports' && (
-        <div className="space-y-4">
-          {filteredReports.length === 0 ? (
-            <div className="p-12 text-center rounded-2xl ref-card text-slate-400 text-sm">
-              No symptom reports found.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredReports.map((r) => (
-                <div key={r.id} className="ref-card p-5 space-y-3.5 border border-slate-200">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-[#0284C7]">#REP-{String(r.id).padStart(5, '0')}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          r.emergency_flagged ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
-                        }`}>
-                          {r.emergency_flagged ? 'EMERGENCY' : 'TRIAGE COMPLETED'}
-                        </span>
-                      </div>
-                      <h4 className="font-bold text-slate-900 text-sm mt-1">
-                        {r.body_category} - {r.affected_subarea || 'General Area'}
-                      </h4>
-                    </div>
-
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {new Date(r.created_at).toLocaleDateString()}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-slate-600 line-clamp-2">"{r.symptom_summary}"</p>
-
-                  <div className="p-2.5 rounded-xl bg-slate-50 text-xs space-y-1 text-slate-600 border border-slate-100">
-                    <div className="flex justify-between">
-                      <span>Severity:</span>
-                      <strong className="text-slate-900 font-mono">{r.severity_score}/10</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Specialist:</span>
-                      <strong className="text-[#0284C7]">{r.recommended_specialization || 'General Physician'}</strong>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadReportPDF(r)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download PDF</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedReport(r)}
-                      className="text-xs text-[#0284C7] hover:underline font-bold cursor-pointer"
-                    >
-                      View Details
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Consultations Table */}
-      {activeTab === 'consultations' && (
-        <div className="ref-card overflow-hidden border border-slate-200">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200">
-              <tr>
-                <th className="p-4">Doctor</th>
-                <th className="p-4">Specialization</th>
-                <th className="p-4">Date & Time</th>
-                <th className="p-4">Type</th>
-                <th className="p-4">Fee</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">PDF</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {filteredConsultations.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-50 transition-colors">
-                  <td className="p-4 font-bold text-slate-900 flex items-center gap-2">
-                    {c.avatar_url && (
-                      <img src={c.avatar_url} alt={c.doctor_name} className="w-7 h-7 rounded-full object-cover" />
-                    )}
-                    <span>{c.doctor_name}</span>
-                  </td>
-                  <td className="p-4 text-[#0284C7] font-semibold">{c.specialization_name}</td>
-                  <td className="p-4">{c.scheduled_at}</td>
-                  <td className="p-4 capitalize">{c.consultation_type?.replace('_', ' ')}</td>
-                  <td className="p-4 font-mono">{c.is_free ? 'FREE' : `₹${c.consultation_fee || 150}`}</td>
-                  <td className="p-4">
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                      c.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
-                    }`}>
-                      {c.status}
-                    </span>
-                  </td>
-                  <td className="p-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => generateConsultationPDF(c)}
-                      className="p-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white cursor-pointer shadow-xs"
-                      title="Download Consultation PDF"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Detail Modal */}
-      {selectedReport && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 space-y-4 relative shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="font-bold text-base text-slate-900">
-                Report #REP-{String(selectedReport.id).padStart(5, '0')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSelectedReport(null)}
-                className="text-slate-400 hover:text-slate-700 font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-2 text-xs text-slate-700">
-              <div><strong>Affected Area:</strong> {selectedReport.body_category} ({selectedReport.affected_subarea})</div>
-              <div><strong>Symptoms:</strong> {selectedReport.symptom_summary}</div>
-              <div><strong>Severity:</strong> {selectedReport.severity_score}/10</div>
-              <div><strong>Duration:</strong> {selectedReport.duration_text}</div>
-              <div><strong>Recommended Specialist:</strong> {selectedReport.recommended_specialization}</div>
-              {selectedReport.reasoning_en && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">
-                  <strong>Clinical Assessment:</strong> {selectedReport.reasoning_en}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleDownloadReportPDF(selectedReport)}
-              className="w-full py-2.5 rounded-xl bg-[#0284C7] text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm"
-            >
-              <Download className="w-4 h-4" />
-              <span>Download Official PDF Report</span>
-            </button>
+          <div className="relative w-full sm:w-56">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search clinical records..."
+              className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-slate-900 text-xs outline-none focus:border-[#00a896]"
+            />
           </div>
         </div>
+      </div>
+
+      {uploadSuccess && (
+        <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold rounded-xl text-center">
+          ✓ {uploadSuccess}
+        </div>
       )}
+      {uploadError && (
+        <div className="p-3 bg-rose-50 border border-rose-300 text-rose-700 text-xs font-bold rounded-xl text-center">
+          ✕ {uploadError}
+        </div>
+      )}
+
+      {/* Uploaded Documents List */}
+      <div className="bg-white rounded-2xl p-6 border border-sky-100 shadow-sm space-y-4">
+        <h3 className="text-sm font-extrabold text-[#05668d] flex items-center gap-2">
+          <FileCheck className="w-4 h-4 text-[#00a896]" />
+          <span>Uploaded Lab Reports & Scans ({reports.length})</span>
+        </h3>
+
+        {reports.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-400 bg-[#f0f3bd]/20 rounded-xl border border-dashed border-sky-200">
+            No lab reports uploaded yet. Click <strong>Upload Report</strong> to store your scans or blood tests in private Supabase Storage.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {reports.map((rep) => (
+              <div
+                key={rep.id}
+                className="p-4 rounded-xl border border-sky-100 bg-sky-50/40 hover:bg-sky-50 transition-colors flex items-center justify-between gap-3"
+              >
+                <div className="truncate">
+                  <div className="text-xs font-bold text-slate-900 truncate">{rep.report_name}</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    {rep.report_type} • {new Date(rep.uploaded_at).toLocaleDateString()}
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleDownloadReport(rep.file_path, rep.report_name)}
+                  className="p-2 rounded-lg bg-white border border-sky-200 text-[#05668d] hover:bg-[#f0f3bd] transition-all cursor-pointer shadow-xs shrink-0 flex items-center gap-1 text-[11px] font-bold"
+                  title="Secure Download"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#00a896]" />
+                  <span>View</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Consultations and Clinical Records Table */}
+      <div className="bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
+        <div className="p-4 bg-[#f0f3bd]/30 border-b border-slate-200 text-xs font-bold text-[#05668d]">
+          Clinical Summaries & Physician Logs
+        </div>
+        {filteredConsultations.length === 0 ? (
+          <div className="p-12 text-center text-slate-400 text-xs">
+            No previous consultation records found.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200">
+                <tr>
+                  <th className="p-4">Doctor</th>
+                  <th className="p-4">Specialization</th>
+                  <th className="p-4">Hospital / Clinic</th>
+                  <th className="p-4">Date & Time</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4">Clinical Notes</th>
+                  <th className="p-4 text-right">PDF</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {filteredConsultations.map((c) => (
+                  <tr key={c.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="p-4 font-bold text-slate-900 flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-full bg-[#05668d]/10 text-[#05668d] flex items-center justify-center font-bold text-xs">
+                        {c.doctor_name?.charAt(0) || 'D'}
+                      </div>
+                      <div>
+                        <div className="font-semibold text-slate-900">{c.doctor_name || 'Dr. Medical Officer'}</div>
+                        <div className="text-[10px] text-slate-400">{c.doctor_phone || '+91-94400-00000'}</div>
+                      </div>
+                    </td>
+                    <td className="p-4">
+                      <span className="px-2 py-0.5 rounded-md bg-[#00a896]/10 text-[#028090] font-semibold text-[11px]">
+                        {c.specialization_name || 'General Medicine'}
+                      </span>
+                    </td>
+                    <td className="p-4 text-slate-600 font-medium">
+                      {c.hospital_name || 'Primary Health Center'}
+                    </td>
+                    <td className="p-4 whitespace-nowrap text-slate-600">
+                      <div className="flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{c.scheduled_at?.slice(0, 10) || '2026-03-30'}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
+                        <Clock className="w-3 h-3" />
+                        <span>
+                          {c.scheduled_at && c.scheduled_at.includes('T')
+                            ? new Date(c.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                            : '10:30 AM'}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="p-4">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase inline-flex items-center gap-1 ${
+                          c.status === 'completed'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
+                            : c.status === 'cancelled'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-100'
+                            : 'bg-blue-50 text-blue-700 border border-blue-100'
+                        }`}
+                      >
+                        {c.status === 'completed' ? (
+                          <CheckCircle className="w-3 h-3" />
+                        ) : c.status === 'cancelled' ? (
+                          <XCircle className="w-3 h-3" />
+                        ) : (
+                          <AlertCircle className="w-3 h-3" />
+                        )}
+                        <span>{c.status}</span>
+                      </span>
+                    </td>
+                    <td className="p-4 max-w-xs">
+                      <p className="text-slate-600 text-xs truncate">
+                        {c.notes || 'Routine consultation and health checkup complete.'}
+                      </p>
+                    </td>
+                    <td className="p-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => generateConsultationPDF(c)}
+                        className="p-2 rounded-lg bg-[#00a896] hover:bg-[#028090] text-white cursor-pointer shadow-xs inline-flex items-center gap-1 text-xs font-semibold"
+                        title="Download Consultation Summary PDF"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">PDF</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

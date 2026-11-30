@@ -59,13 +59,7 @@ interface TriageAssessInput {
   language: 'en' | 'ta' | 'hi';
 }
 
-export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
-  const textLower = (input.symptomText || '').toLowerCase();
-  const subLower = (input.affectedSubarea || '').toLowerCase();
-  const cat = (input.bodyCategory || '').toUpperCase();
-
-  let specCode = 'GEN';
-
+function determineSpecializationCode(textLower: string, subLower: string, cat: string): string {
   if (
     textLower.includes('chest') ||
     textLower.includes('heart') ||
@@ -77,8 +71,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     subLower.includes('chest') ||
     subLower.includes('heart')
   ) {
-    specCode = 'CARDIO';
-  } else if (
+    return 'CARDIO';
+  }
+
+  if (
     textLower.includes('breath') ||
     textLower.includes('cough') ||
     textLower.includes('asthma') ||
@@ -88,8 +84,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     textLower.includes('सांस') ||
     textLower.includes('खांसी')
   ) {
-    specCode = 'PULMO';
-  } else if (
+    return 'PULMO';
+  }
+
+  if (
     cat === 'LEGS' ||
     cat === 'HANDS' ||
     textLower.includes('knee') ||
@@ -120,8 +118,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     subLower.includes('waist') ||
     subLower.includes('neck')
   ) {
-    specCode = 'ORTHO';
-  } else if (
+    return 'ORTHO';
+  }
+
+  if (
     textLower.includes('skin') ||
     textLower.includes('rash') ||
     textLower.includes('itch') ||
@@ -133,8 +133,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     subLower.includes('palm') ||
     subLower.includes('scalp')
   ) {
-    specCode = 'DERM';
-  } else if (
+    return 'DERM';
+  }
+
+  if (
     textLower.includes('eye') ||
     textLower.includes('vision') ||
     textLower.includes('கண்') ||
@@ -143,8 +145,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     textLower.includes('दृष्टि') ||
     subLower.includes('eyes')
   ) {
-    specCode = 'EYE';
-  } else if (
+    return 'EYE';
+  }
+
+  if (
     textLower.includes('ear') ||
     textLower.includes('nose') ||
     textLower.includes('throat') ||
@@ -158,8 +162,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     subLower.includes('ears') ||
     subLower.includes('nose')
   ) {
-    specCode = 'ENT';
-  } else if (
+    return 'ENT';
+  }
+
+  if (
     textLower.includes('tooth') ||
     textLower.includes('teeth') ||
     textLower.includes('gum') ||
@@ -169,8 +175,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     subLower.includes('mouth') ||
     subLower.includes('teeth')
   ) {
-    specCode = 'DENTAL';
-  } else if (
+    return 'DENTAL';
+  }
+
+  if (
     textLower.includes('stomach') ||
     textLower.includes('acid') ||
     textLower.includes('vomit') ||
@@ -180,8 +188,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     textLower.includes('पेट') ||
     subLower.includes('stomach')
   ) {
-    specCode = 'GASTRO';
-  } else if (
+    return 'GASTRO';
+  }
+
+  if (
     textLower.includes('headache') ||
     textLower.includes('dizzy') ||
     textLower.includes('migraine') ||
@@ -192,19 +202,14 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
     textLower.includes('चक्कर') ||
     subLower.includes('forehead')
   ) {
-    specCode = 'NEURO';
+    return 'NEURO';
   }
 
-  const specRow = db
-    .prepare('SELECT id, name_en, name_ta, name_hi, department_code FROM doctor_specializations WHERE department_code = ?')
-    .get(specCode) as any;
+  return 'GEN';
+}
 
-  const specializationName = specRow?.name_en || 'General Physician';
-  const specializationNameTa = specRow?.name_ta || 'பொது மருத்துவர்';
-  const specializationNameHi = specRow?.name_hi || 'सामान्य चिकित्सक';
-
-  // Find verified doctor matching specialization
-  let verifiedDoctor = db
+function findSpecialistDoctor(specializationId: number) {
+  let doc = db
     .prepare(`
       SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
              h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
@@ -216,10 +221,10 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
       WHERE dp.is_verified = 1 AND dp.specialization_id = ?
       LIMIT 1
     `)
-    .get(specRow?.id || 1) as any;
+    .get(specializationId) as any;
 
-  if (!verifiedDoctor) {
-    verifiedDoctor = db
+  if (!doc) {
+    doc = db
       .prepare(`
         SELECT dp.*, u.full_name, u.email, ds.name_en as specialization_name, ds.name_ta as specialization_name_ta, ds.name_hi as specialization_name_hi,
                h.name_en as hospital_name, h.name_ta as hospital_name_ta, h.name_hi as hospital_name_hi, h.phone as hospital_phone,
@@ -233,13 +238,33 @@ export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
       `)
       .get() as any;
   }
+  return doc;
+}
+
+export function evaluateSpecialistRecommendation(input: TriageAssessInput) {
+  const textLower = (input.symptomText || '').toLowerCase();
+  const subLower = (input.affectedSubarea || '').toLowerCase();
+  const cat = (input.bodyCategory || '').toUpperCase();
+
+  const specCode = determineSpecializationCode(textLower, subLower, cat);
+
+  const specRow = db
+    .prepare('SELECT id, name_en, name_ta, name_hi, department_code FROM doctor_specializations WHERE department_code = ?')
+    .get(specCode) as any;
+
+  const specializationName = specRow?.name_en || 'General Physician';
+  const specializationNameTa = specRow?.name_ta || 'பொது மருத்துவர்';
+  const specializationNameHi = specRow?.name_hi || 'सामान्य चिकित्सक';
+
+  const verifiedDoctor = findSpecialistDoctor(specRow?.id || 1);
 
   const isEmergency = detectRedFlags(input.symptomText, input.severityScore);
-  const urgencyLevel: 'emergency' | 'urgent' | 'routine' = isEmergency
-    ? 'emergency'
-    : input.severityScore >= 6
-    ? 'urgent'
-    : 'routine';
+  let urgencyLevel: 'emergency' | 'urgent' | 'routine' = 'routine';
+  if (isEmergency) {
+    urgencyLevel = 'emergency';
+  } else if (input.severityScore >= 6) {
+    urgencyLevel = 'urgent';
+  }
 
   const reasoningEn = isEmergency
     ? `Emergency red-flag symptoms detected. Please dial 108 Emergency Ambulance or visit the nearest hospital emergency department immediately. Suggested specialist: ${specializationName}.`
@@ -375,9 +400,9 @@ Keep messages concise, warm, and structured.`;
     const hasSeverity = /mild|moderate|severe|10|[1-9]|அதிக|லேசான|கடுமை|हल्का|मध्यम|तेज|दर्द/i.test(trimmed);
 
     const doc = evaluation.verifiedDoctor;
-    const docInfoEn = doc ? `\n\n**Recommended Specialist & Available Doctor:**\n• Doctor: ${doc.full_name} (${doc.qualification})\n• Specialization: ${doc.specialization_name}\n• Clinic / Hospital: ${doc.hospital_name || doc.location}\n• Consultation Fee: ₹${doc.consultation_fee}` : '';
-    const docInfoTa = doc ? `\n\n**பரிந்துரைக்கப்படும் நிபுணர் & மருத்துவர் விவரம்:**\n• மருத்துவர்: ${doc.full_name} (${doc.qualification})\n• சிறப்புத் துறை: ${doc.specialization_name_ta || doc.specialization_name}\n• மருத்துவமனை: ${doc.hospital_name_ta || doc.hospital_name || doc.location}\n• கட்டணம்: ₹${doc.consultation_fee}` : '';
-    const docInfoHi = doc ? `\n\n**अनुशंसित विशेषज्ञ और उपलब्ध डॉक्टर:**\n• डॉक्टर: ${doc.full_name} (${doc.qualification})\n• विशेषज्ञता: ${doc.specialization_name_hi || doc.specialization_name}\n• अस्पताल / क्लिनिक: ${doc.hospital_name_hi || doc.hospital_name || doc.location}\n• परामर्श शुल्क: ₹${doc.consultation_fee}` : '';
+    const docInfoEn = doc ? `\n\n**Recommended Specialist & Available Doctor:**\n• Doctor: ${doc.full_name} (${doc.qualification})\n• Specialization: ${doc.specialization_name}\n• Clinic / Hospital: ${doc.hospital_name || doc.location}` : '';
+    const docInfoTa = doc ? `\n\n**பரிந்துரைக்கப்படும் நிபுணர் & மருத்துவர் விவரம்:**\n• மருத்துவர்: ${doc.full_name} (${doc.qualification})\n• சிறப்புத் துறை: ${doc.specialization_name_ta || doc.specialization_name}\n• மருத்துவமனை: ${doc.hospital_name_ta || doc.hospital_name || doc.location}` : '';
+    const docInfoHi = doc ? `\n\n**अनुशंसित विशेषज्ञ और उपलब्ध डॉक्टर:**\n• डॉक्टर: ${doc.full_name} (${doc.qualification})\n• विशेषज्ञता: ${doc.specialization_name_hi || doc.specialization_name}\n• अस्पताल / क्लिनिक: ${doc.hospital_name_hi || doc.hospital_name || doc.location}` : '';
 
     if (!hasDuration && !hasSeverity) {
       if (params.language === 'ta') {

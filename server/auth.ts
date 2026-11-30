@@ -34,7 +34,7 @@ export function signToken(user: AuthUser): string {
 
 function extractToken(req: Request): string | null {
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
+  if (authHeader?.startsWith('Bearer ')) {
     return authHeader.slice(7);
   }
   const cookieHeader = req.headers.cookie;
@@ -54,8 +54,8 @@ export function optionalAuth(req: AuthRequest, _res: Response, next: NextFunctio
       const payload = jwt.verify(token, JWT_SECRET) as AuthUser;
       const row = db
         .prepare('SELECT id, email, role, full_name, preferred_language, avatar_url, phone, is_active FROM users WHERE id = ?')
-        .get(payload.id) as (AuthUser & { is_active: number }) | undefined;
-      if (row && row.is_active === 1) {
+        .get(payload.id) as unknown as (AuthUser & { is_active: number }) | undefined;
+      if (row?.is_active === 1) {
         req.user = {
           id: row.id,
           email: row.email,
